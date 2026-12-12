@@ -25,6 +25,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { InfiniteYearSelect } from './components/InfiniteYearSelect';
 import { AccessMode, LockScreen } from './components/LockScreen';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { useAttendanceStore } from './hooks/useAttendanceStore';
 import {
   ARABIC_MONTHS,
@@ -540,6 +542,8 @@ function DashboardApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-start sm:justify-end">
+            <PWAInstallButton />
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -770,6 +774,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <DashboardApp />
+      <OfflineIndicator />
     </ErrorBoundary>
   );
 }
