@@ -27,6 +27,14 @@ import {
   handleFirestoreError,
 } from '../firebase';
 import {
+  clearAttendanceIndexedDB,
+  ensureIndexedDbConfig,
+  loadAllFromIndexedDB,
+  saveAllPhotosToIndexedDB,
+  saveEmployeesToIndexedDB,
+  saveYearDataToIndexedDB,
+} from '../db/indexedDb';
+import {
   AttendanceChar,
   DEFAULT_EMPLOYEES,
   EmployeeRecord,
@@ -45,84 +53,102 @@ const LS_EMPLOYEES_KEY = 'quality_2027_employees_v1';
 const LS_YEAR_DATA_KEY = 'quality_2027_year_data_v1';
 const LS_PHOTOS_KEY = 'quality_2027_employee_photos_v1';
 
+function sanitizePhotos(parsed: unknown): Record<string, string> {
+  if (!parsed || typeof parsed !== 'object') return {};
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (typeof v === 'string' && v.startsWith('data:image/')) {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
 function loadLocalPhotos(): Record<string, string> {
   try {
     const raw = localStorage.getItem(LS_PHOTOS_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'string' && v.startsWith('data:image/')) {
-        clean[k] = v;
-      }
-    }
-    return clean;
+    return sanitizePhotos(JSON.parse(raw));
   } catch {
     return {};
   }
+}
+
+function sanitizeEmployees(parsed: unknown): EmployeeRecord[] {
+  if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_EMPLOYEES;
+  return parsed
+    .map((item, idx) => ({
+      code:
+        typeof item?.code === 'string' && /^[a-zA-Z0-9_-]{2,40}$/.test(item.code)
+          ? item.code
+          : `emp_${idx + 1}`,
+      order:
+        typeof item?.order === 'number' && Number.isFinite(item.order)
+          ? item.order
+          : idx + 1,
+      name:
+        typeof item?.name === 'string' && item.name.trim().length > 0
+          ? item.name.trim().slice(0, 60)
+          : `Employee ${idx + 1}`,
+      annualBalance:
+        typeof item?.annualBalance === 'number' &&
+        Number.isFinite(item.annualBalance) &&
+        item.annualBalance >= 0 &&
+        item.annualBalance <= 365
+          ? item.annualBalance
+          : 21,
+      casualBalance:
+        typeof item?.casualBalance === 'number' &&
+        Number.isFinite(item.casualBalance) &&
+        item.casualBalance >= 0 &&
+        item.casualBalance <= 365
+          ? item.casualBalance
+          : 7,
+    }))
+    .sort((a, b) => a.order - b.order);
 }
 
 function loadLocalEmployees(): EmployeeRecord[] {
   try {
     const raw = localStorage.getItem(LS_EMPLOYEES_KEY);
     if (!raw) return DEFAULT_EMPLOYEES;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_EMPLOYEES;
-    return parsed
-      .map((item, idx) => ({
-        code:
-          typeof item?.code === 'string' && /^[a-zA-Z0-9_-]{2,40}$/.test(item.code)
-            ? item.code
-            : `emp_${idx + 1}`,
-        order:
-          typeof item?.order === 'number' && Number.isFinite(item.order)
-            ? item.order
-            : idx + 1,
-        name:
-          typeof item?.name === 'string' && item.name.trim().length > 0
-            ? item.name.trim().slice(0, 60)
-            : `Employee ${idx + 1}`,
-        annualBalance:
-          typeof item?.annualBalance === 'number' &&
-          Number.isFinite(item.annualBalance) &&
-          item.annualBalance >= 0 &&
-          item.annualBalance <= 365
-            ? item.annualBalance
-            : 21,
-        casualBalance:
-          typeof item?.casualBalance === 'number' &&
-          Number.isFinite(item.casualBalance) &&
-          item.casualBalance >= 0 &&
-          item.casualBalance <= 365
-            ? item.casualBalance
-            : 7,
-      }))
-      .sort((a, b) => a.order - b.order);
+    return sanitizeEmployees(JSON.parse(raw));
   } catch {
     return DEFAULT_EMPLOYEES;
   }
 }
 
-function loadLocalYearData(emps: EmployeeRecord[]): YearAttendanceData {
+function sanitizeYearData(
+  parsed: unknown,
+  emps: EmployeeRecord[]
+): YearAttendanceData {
   const base = createInitialYearData(emps);
-  try {
-    const raw = localStorage.getItem(LS_YEAR_DATA_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return base;
-    for (let m = 1; m <= 12; m++) {
-      const days = getDaysInMonth2027(m);
-      const monthObj = parsed[m];
-      if (monthObj && typeof monthObj === 'object') {
-        for (const emp of emps) {
-          base[m][emp.code] = normalizeDayString(monthObj[emp.code], days);
-        }
+  if (!parsed || typeof parsed !== 'object') return base;
+  const parsedObj = parsed as Record<string, unknown>;
+  for (let m = 1; m <= 12; m++) {
+    const days = getDaysInMonth2027(m);
+    const monthObj = parsedObj[m];
+    if (monthObj && typeof monthObj === 'object') {
+      const monthRecord = monthObj as Record<string, unknown>;
+      for (const emp of emps) {
+        const val = monthRecord[emp.code];
+        base[m][emp.code] = normalizeDayString(
+          typeof val === 'string' ? val : undefined,
+          days
+        );
       }
     }
-    return base;
+  }
+  return base;
+}
+
+function loadLocalYearData(emps: EmployeeRecord[]): YearAttendanceData {
+  try {
+    const raw = localStorage.getItem(LS_YEAR_DATA_KEY);
+    if (!raw) return createInitialYearData(emps);
+    return sanitizeYearData(JSON.parse(raw), emps);
   } catch {
-    return base;
+    return createInitialYearData(emps);
   }
 }
 
@@ -144,12 +170,75 @@ export function useAttendanceStore() {
   employeesRef.current = employees;
   const yearDataRef = useRef(yearData);
   yearDataRef.current = yearData;
+  const employeePhotosRef = useRef(employeePhotos);
+  employeePhotosRef.current = employeePhotos;
+
+  const idbHydratedRef = useRef(false);
+  const localEditedBeforeHydrationRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateIndexedDB() {
+      await ensureIndexedDbConfig();
+      const idbData = await loadAllFromIndexedDB();
+      if (cancelled) return;
+
+      if (localEditedBeforeHydrationRef.current) {
+        idbHydratedRef.current = true;
+        await Promise.all([
+          saveEmployeesToIndexedDB(employeesRef.current),
+          saveYearDataToIndexedDB(yearDataRef.current),
+          saveAllPhotosToIndexedDB(employeePhotosRef.current),
+        ]);
+        return;
+      }
+
+      const isCloudSession = Boolean(auth.currentUser?.emailVerified);
+      const resolvedEmployees =
+        !isCloudSession && idbData.employees && idbData.employees.length > 0
+          ? sanitizeEmployees(idbData.employees)
+          : employeesRef.current;
+
+      if (!isCloudSession) {
+        if (idbData.employees && idbData.employees.length > 0) {
+          setEmployees(resolvedEmployees);
+        } else {
+          await saveEmployeesToIndexedDB(resolvedEmployees);
+        }
+
+        if (idbData.yearData) {
+          const cleanYear = sanitizeYearData(idbData.yearData, resolvedEmployees);
+          setYearData(cleanYear);
+        } else {
+          await saveYearDataToIndexedDB(yearDataRef.current);
+        }
+      }
+
+      if (idbData.photos && Object.keys(idbData.photos).length > 0) {
+        setEmployeePhotos(sanitizePhotos(idbData.photos));
+      } else if (Object.keys(employeePhotosRef.current).length > 0) {
+        await saveAllPhotosToIndexedDB(employeePhotosRef.current);
+      }
+
+      idbHydratedRef.current = true;
+    }
+
+    void hydrateIndexedDB();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     try {
       localStorage.setItem(LS_PHOTOS_KEY, JSON.stringify(employeePhotos));
     } catch {
-      // ignore storage quota errors
+      // ignore localStorage 5MB quota errors; IndexedDB holds up to 1 GB
+    }
+    if (idbHydratedRef.current) {
+      void saveAllPhotosToIndexedDB(employeePhotos);
     }
   }, [employeePhotos]);
 
@@ -159,6 +248,9 @@ export function useAttendanceStore() {
     } catch {
       // ignore storage quota errors
     }
+    if (idbHydratedRef.current) {
+      void saveEmployeesToIndexedDB(employees);
+    }
   }, [employees]);
 
   useEffect(() => {
@@ -166,6 +258,9 @@ export function useAttendanceStore() {
       localStorage.setItem(LS_YEAR_DATA_KEY, JSON.stringify(yearData));
     } catch {
       // ignore storage quota errors
+    }
+    if (idbHydratedRef.current) {
+      void saveYearDataToIndexedDB(yearData);
     }
   }, [yearData]);
 
@@ -391,6 +486,7 @@ export function useAttendanceStore() {
       const nextStr = setCharAt(currentStr, day - 1, char);
       if (nextStr === currentStr) return;
 
+      localEditedBeforeHydrationRef.current = true;
       setYearData((prev) => ({
         ...prev,
         [month]: {
@@ -474,6 +570,7 @@ export function useAttendanceStore() {
         nextMonth[emp.code] = result;
       }
 
+      localEditedBeforeHydrationRef.current = true;
       setYearData((prev) => ({
         ...prev,
         [month]: nextMonth,
@@ -526,6 +623,7 @@ export function useAttendanceStore() {
           ? Math.max(0, Math.min(365, Math.round(patch.casualBalance)))
           : undefined;
 
+      localEditedBeforeHydrationRef.current = true;
       setEmployees((prev) =>
         prev.map((emp) => {
           if (emp.code !== empCode) return emp;
@@ -595,6 +693,7 @@ export function useAttendanceStore() {
         casualBalance: safeCasual,
       };
 
+      localEditedBeforeHydrationRef.current = true;
       setEmployees((prev) => [...prev, newEmp]);
       setYearData((prev) => {
         const next: YearAttendanceData = { ...prev };
@@ -653,6 +752,7 @@ export function useAttendanceStore() {
 
   const setEmployeePhoto = useCallback((empCode: string, dataUrl: string) => {
     if (!dataUrl.startsWith('data:image/')) return;
+    localEditedBeforeHydrationRef.current = true;
     setEmployeePhotos((prev) => ({
       ...prev,
       [empCode]: dataUrl,
@@ -660,6 +760,7 @@ export function useAttendanceStore() {
   }, []);
 
   const removeEmployeePhoto = useCallback((empCode: string) => {
+    localEditedBeforeHydrationRef.current = true;
     setEmployeePhotos((prev) => {
       if (!(empCode in prev)) return prev;
       const copy = { ...prev };
@@ -669,6 +770,7 @@ export function useAttendanceStore() {
   }, []);
 
   const removeEmployee = useCallback(async (empCode: string) => {
+    localEditedBeforeHydrationRef.current = true;
     setEmployees((prev) => prev.filter((emp) => emp.code !== empCode));
     setEmployeePhotos((prev) => {
       if (!(empCode in prev)) return prev;
@@ -715,6 +817,7 @@ export function useAttendanceStore() {
       const safeAnnual = Math.max(0, Math.min(365, Math.round(annualBalance)));
       const safeCasual = Math.max(0, Math.min(365, Math.round(casualBalance)));
 
+      localEditedBeforeHydrationRef.current = true;
       setEmployees((prev) =>
         prev.map((emp) => ({
           ...emp,
@@ -750,6 +853,75 @@ export function useAttendanceStore() {
     []
   );
 
+  const syncLocalDatabase = useCallback(async () => {
+    await ensureIndexedDbConfig();
+    await Promise.all([
+      saveEmployeesToIndexedDB(employeesRef.current),
+      saveYearDataToIndexedDB(yearDataRef.current),
+      saveAllPhotosToIndexedDB(employeePhotosRef.current),
+    ]);
+  }, []);
+
+  const restoreLocalBackup = useCallback(
+    async (payload: {
+      employees: unknown;
+      yearData: unknown;
+      employeePhotos?: unknown;
+    }): Promise<boolean> => {
+      if (!Array.isArray(payload.employees) || payload.employees.length === 0) {
+        return false;
+      }
+
+      const nextEmployees = sanitizeEmployees(payload.employees);
+      const nextYearData = sanitizeYearData(payload.yearData, nextEmployees);
+      const nextPhotos = sanitizePhotos(payload.employeePhotos);
+
+      localEditedBeforeHydrationRef.current = true;
+      idbHydratedRef.current = true;
+
+      setEmployees(nextEmployees);
+      setYearData(nextYearData);
+      setEmployeePhotos(nextPhotos);
+
+      await ensureIndexedDbConfig();
+      await Promise.all([
+        saveEmployeesToIndexedDB(nextEmployees),
+        saveYearDataToIndexedDB(nextYearData),
+        saveAllPhotosToIndexedDB(nextPhotos),
+      ]);
+
+      return true;
+    },
+    []
+  );
+
+  const resetLocalDatabase = useCallback(async () => {
+    const defaultYear = createInitialYearData(DEFAULT_EMPLOYEES);
+    localEditedBeforeHydrationRef.current = true;
+    idbHydratedRef.current = true;
+
+    try {
+      localStorage.removeItem(LS_EMPLOYEES_KEY);
+      localStorage.removeItem(LS_YEAR_DATA_KEY);
+      localStorage.removeItem(LS_PHOTOS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+
+    await clearAttendanceIndexedDB();
+    await ensureIndexedDbConfig();
+
+    setEmployees(DEFAULT_EMPLOYEES);
+    setYearData(defaultYear);
+    setEmployeePhotos({});
+
+    await Promise.all([
+      saveEmployeesToIndexedDB(DEFAULT_EMPLOYEES),
+      saveYearDataToIndexedDB(defaultYear),
+      saveAllPhotosToIndexedDB({}),
+    ]);
+  }, []);
+
   return {
     employees,
     yearData,
@@ -769,5 +941,8 @@ export function useAttendanceStore() {
     setEmployeePhoto,
     removeEmployeePhoto,
     applyDefaultBalancesToAll,
+    syncLocalDatabase,
+    restoreLocalBackup,
+    resetLocalDatabase,
   };
 }

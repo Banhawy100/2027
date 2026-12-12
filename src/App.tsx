@@ -19,6 +19,7 @@ import {
   getAlertMetricCount,
 } from './components/AttendanceGrid';
 import { BalancesView } from './components/BalancesView';
+import { DatabaseControlView } from './components/DatabaseControlView';
 import { EmployeeProfileView } from './components/EmployeeProfileView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AccessMode, LockScreen } from './components/LockScreen';
@@ -34,7 +35,7 @@ import {
   normalizeDayString,
 } from './types/attendance';
 
-type ActiveTab = 'monthly' | 'balances' | 'profile' | 'annual';
+type ActiveTab = 'monthly' | 'balances' | 'profile' | 'annual' | 'database';
 
 function DashboardApp() {
   const {
@@ -55,6 +56,9 @@ function DashboardApp() {
     setEmployeePhoto,
     removeEmployeePhoto,
     applyDefaultBalancesToAll,
+    syncLocalDatabase,
+    restoreLocalBackup,
+    resetLocalDatabase,
   } = useAttendanceStore();
 
 type ThemeMode = 'light' | 'dark';
@@ -373,6 +377,18 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
             >
               التقرير التراكمي 2027
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('database')}
+              className={`py-2 md:py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'database'
+                  ? 'border-slate-900 dark:border-slate-100 text-slate-900 dark:text-slate-100'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              قاعدة البيانات
+            </button>
           </nav>
 
           <div className="hidden md:block shrink-0">
@@ -446,6 +462,8 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
                   'عرض ملف وأرصدة كل موظف في قائمة منفصلة لعام 2027'}
                 {activeTab === 'annual' &&
                   'الملخص التراكمي السنوي لفريق الجودة 2027'}
+                {activeTab === 'database' &&
+                  'التحكم في قاعدة البيانات المحلية (IndexedDB · 1 GB)'}
               </div>
             )}
           </div>
@@ -649,6 +667,18 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
             employees={employees}
             yearData={yearData}
             initialThroughMonth={selectedMonth}
+          />
+        )}
+
+        {activeTab === 'database' && (
+          <DatabaseControlView
+            employees={employees}
+            yearData={yearData}
+            employeePhotos={employeePhotos}
+            isReadOnly={isReadOnly}
+            onSyncLocalDatabase={syncLocalDatabase}
+            onRestoreBackup={restoreLocalBackup}
+            onResetLocalDatabase={resetLocalDatabase}
           />
         )}
       </main>
