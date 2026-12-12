@@ -28,19 +28,25 @@ import { useAttendanceStore } from './hooks/useAttendanceStore';
 import {
   ARABIC_MONTHS,
   AttendanceChar,
+  DEFAULT_YEAR,
   MONTHLY_LEAVE_ALERT_LIMIT,
-  TARGET_YEAR,
+  SUPPORTED_YEARS,
+  SupportedYear,
   countStatuses,
-  getDaysInMonth2027,
+  createInitialYearData,
+  getDaysInMonth,
   normalizeDayString,
 } from './types/attendance';
 
 type ActiveTab = 'monthly' | 'balances' | 'profile' | 'annual' | 'database';
+type ThemeMode = 'light' | 'dark';
+const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
+const YEAR_STORAGE_KEY = 'quality_2027_selected_year_v1';
 
 function DashboardApp() {
   const {
     employees,
-    yearData,
+    multiYearData,
     employeePhotos,
     user,
     cloudLoading,
@@ -61,11 +67,19 @@ function DashboardApp() {
     resetLocalDatabase,
   } = useAttendanceStore();
 
-type ThemeMode = 'light' | 'dark';
-const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
-
   const [accessMode, setAccessMode] = useState<AccessMode | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('monthly');
+  const [selectedYear, setSelectedYear] = useState<SupportedYear>(() => {
+    try {
+      const raw = Number(localStorage.getItem(YEAR_STORAGE_KEY));
+      if (SUPPORTED_YEARS.includes(raw as SupportedYear)) {
+        return raw as SupportedYear;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_YEAR;
+  });
   const [selectedMonth, setSelectedMonth] = useState<number>(1);
   const [selectedEmployeeCode, setSelectedEmployeeCode] = useState<string | null>(
     null
@@ -88,9 +102,22 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
     }
   }, [theme]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(YEAR_STORAGE_KEY, String(selectedYear));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [selectedYear]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
+
+  const yearData = useMemo(
+    () => multiYearData[selectedYear] || createInitialYearData(employees, selectedYear),
+    [multiYearData, selectedYear, employees]
+  );
 
   const isReadOnly = accessMode === 'viewer';
 
@@ -101,7 +128,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
     char: AttendanceChar
   ) => {
     if (isReadOnly) return;
-    await updateAttendanceCell(month, empCode, day, char);
+    await updateAttendanceCell(selectedYear, month, empCode, day, char);
   };
 
   const guardedBatchUpdateMonth = async (
@@ -109,7 +136,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
     mode: 'fill_fridays' | 'fill_present_empty' | 'clear_month'
   ) => {
     if (isReadOnly) return;
-    await batchUpdateMonth(month, mode);
+    await batchUpdateMonth(selectedYear, month, mode);
   };
 
   const guardedUpdateEmployee = async (
@@ -154,7 +181,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
 
   const selectedMonthName =
     ARABIC_MONTHS.find((m) => m.month === selectedMonth)?.name || '';
-  const daysInSelectedMonth = getDaysInMonth2027(selectedMonth);
+  const daysInSelectedMonth = getDaysInMonth(selectedYear, selectedMonth);
 
   const monthKpis = useMemo(() => {
     let totalPresent = 0;
@@ -164,6 +191,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
     let totalMissions = 0;
     let totalOfficial = 0;
     let totalCompanyPg = 0;
+    let totalInjury = 0;
     let alertEmployees = 0;
 
     for (const emp of employees) {
@@ -179,6 +207,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
       totalMissions += c.M;
       totalOfficial += c.R;
       totalCompanyPg += c.P;
+      totalInjury += c.I;
       if (getAlertMetricCount(c, alertRule) >= MONTHLY_LEAVE_ALERT_LIMIT) {
         alertEmployees++;
       }
@@ -192,6 +221,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
       totalMissions,
       totalOfficial,
       totalCompanyPg,
+      totalInjury,
       alertEmployees,
     };
   }, [employees, yearData, selectedMonth, daysInSelectedMonth, alertRule]);
@@ -218,6 +248,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
       'جمعة (ج)',
       'إجازة رسمية (ر)',
       'إجازة مجمعة (PG)',
+      'إصابة عمل (ص)',
     ];
 
     const charToArabic = (ch: string) => {
@@ -238,6 +269,8 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
           return 'ر';
         case 'P':
           return 'PG';
+        case 'I':
+          return 'ص';
         default:
           return '';
       }
@@ -264,6 +297,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
           c.F,
           c.R,
           c.P,
+          c.I,
         ].join(',');
       }),
     ];
@@ -274,7 +308,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Quality_Attendance_2027_Month_${selectedMonth}.csv`;
+    link.download = `Quality_Attendance_${selectedYear}_Month_${selectedMonth}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -305,7 +339,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-                حضور وانصراف فريق الجودة 2027
+                حضور وانصراف فريق الجودة
               </span>
               {isReadOnly && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap shrink-0">
@@ -375,7 +409,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              التقرير التراكمي 2027
+              التقرير التراكمي
             </button>
 
             <button
@@ -407,14 +441,46 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
       {/* Main Content Container */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4 no-print">
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            {activeTab !== 'database' && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                  السنة:
+                </span>
+                <div
+                  role="group"
+                  aria-label="اختيار السنة"
+                  className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5"
+                >
+                  {SUPPORTED_YEARS.map((yr) => {
+                    const active = selectedYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(yr)}
+                        aria-pressed={active}
+                        className={`px-2.5 py-1.5 rounded-md font-mono-num text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active
+                            ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {activeTab === 'monthly' ? (
-              <>
+              <div className="flex items-center gap-2 flex-1 sm:flex-initial">
                 <label
                   htmlFor="month-selector"
                   className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap"
                 >
-                  شهر التسجيل:
+                  الشهر:
                 </label>
 
                 <div className="flex items-center gap-1 flex-1 sm:flex-initial">
@@ -436,7 +502,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
                   >
                     {ARABIC_MONTHS.map((m) => (
                       <option key={m.month} value={m.month}>
-                        {m.name} {TARGET_YEAR} ({getDaysInMonth2027(m.month)} يوم)
+                        {m.name} {selectedYear} ({getDaysInMonth(selectedYear, m.month)} يوم)
                       </option>
                     ))}
                   </select>
@@ -451,17 +517,17 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                 </div>
-              </>
+              </div>
             ) : (
               <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
                 {activeTab === 'balances' &&
                   (isReadOnly
-                    ? 'استعراض أعضاء الفريق والأرصدة الكلية لعام 2027 (للعرض فقط)'
-                    : 'إضافة وحذف الموظفين وإدارة الأرصدة الكلية لعام 2027')}
+                    ? `استعراض أعضاء الفريق والأرصدة الكلية لعام ${selectedYear} (للعرض فقط)`
+                    : `إضافة وحذف الموظفين وإدارة الأرصدة الكلية لعام ${selectedYear}`)}
                 {activeTab === 'profile' &&
-                  'عرض ملف وأرصدة كل موظف في قائمة منفصلة لعام 2027'}
+                  `عرض ملف وأرصدة كل موظف في قائمة منفصلة لعام ${selectedYear}`}
                 {activeTab === 'annual' &&
-                  'الملخص التراكمي السنوي لفريق الجودة 2027'}
+                  `الملخص التراكمي السنوي لفريق الجودة ${selectedYear}`}
                 {activeTab === 'database' &&
                   'التحكم في قاعدة البيانات المحلية (IndexedDB · 1 GB)'}
               </div>
@@ -563,7 +629,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4">
                 <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
-                  غياب · رسمية (ر) · مجمعة (PG)
+                  غياب · رسمية · مجمعة · إصابة
                 </div>
                 <div className="mt-1.5 font-mono-num text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-100">
                   <span className="text-rose-700 dark:text-rose-400">{monthKpis.totalAbsence}</span>
@@ -572,6 +638,10 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
                   <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
                   <span className="text-violet-700 dark:text-violet-400">
                     {monthKpis.totalCompanyPg}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
+                  <span className="text-orange-700 dark:text-orange-400">
+                    {monthKpis.totalInjury}
                   </span>
                 </div>
               </div>
@@ -608,6 +678,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
             </div>
 
             <AttendanceGrid
+              selectedYear={selectedYear}
               selectedMonth={selectedMonth}
               employees={employees}
               yearData={yearData}
@@ -620,6 +691,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
             />
 
             <NotificationsPanel
+              selectedYear={selectedYear}
               selectedMonth={selectedMonth}
               employees={employees}
               yearData={yearData}
@@ -631,6 +703,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
 
         {activeTab === 'balances' && (
           <BalancesView
+            selectedYear={selectedYear}
             employees={employees}
             yearData={yearData}
             isReadOnly={isReadOnly}
@@ -644,6 +717,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
 
         {activeTab === 'profile' && (
           <EmployeeProfileView
+            selectedYear={selectedYear}
             employees={employees}
             yearData={yearData}
             employeePhotos={employeePhotos}
@@ -664,6 +738,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
 
         {activeTab === 'annual' && (
           <AnnualSummaryView
+            selectedYear={selectedYear}
             employees={employees}
             yearData={yearData}
             initialThroughMonth={selectedMonth}
@@ -673,7 +748,7 @@ const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
         {activeTab === 'database' && (
           <DatabaseControlView
             employees={employees}
-            yearData={yearData}
+            multiYearData={multiYearData}
             employeePhotos={employeePhotos}
             isReadOnly={isReadOnly}
             onSyncLocalDatabase={syncLocalDatabase}

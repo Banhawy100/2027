@@ -21,8 +21,8 @@ import {
   YearAttendanceData,
   countStatuses,
   emptyCounts,
-  getDayInfo2027,
-  getDaysInMonth2027,
+  getDayInfo,
+  getDaysInMonth,
   normalizeDayString,
   sumCounts,
 } from '../types/attendance';
@@ -31,6 +31,7 @@ export type TotalsDisplayMode = 'both' | 'month' | 'cumulative';
 export type AlertRuleMode = 'annual_casual' | 'all_leaves_absence' | 'annual_only';
 
 interface AttendanceGridProps {
+  selectedYear: number;
   selectedMonth: number;
   employees: EmployeeRecord[];
   yearData: YearAttendanceData;
@@ -72,6 +73,7 @@ export function getAlertMetricCount(
 }
 
 export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
+  selectedYear,
   selectedMonth,
   employees,
   yearData,
@@ -95,8 +97,8 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const daysInMonth = useMemo(
-    () => getDaysInMonth2027(selectedMonth),
-    [selectedMonth]
+    () => getDaysInMonth(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
   );
 
   const monthName =
@@ -105,15 +107,15 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
   const daysMeta = useMemo(
     () =>
       Array.from({ length: daysInMonth }, (_, i) =>
-        getDayInfo2027(selectedMonth, i + 1)
+        getDayInfo(selectedYear, selectedMonth, i + 1)
       ),
-    [selectedMonth, daysInMonth]
+    [selectedYear, selectedMonth, daysInMonth]
   );
 
   useEffect(() => {
     setPopover(null);
     setConfirmClear(false);
-  }, [selectedMonth]);
+  }, [selectedYear, selectedMonth]);
 
   useEffect(() => {
     if (!popover) return;
@@ -152,7 +154,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
       let currentMonth = emptyCounts();
 
       for (let m = 1; m <= 12; m++) {
-        const dCount = getDaysInMonth2027(m);
+        const dCount = getDaysInMonth(selectedYear, m);
         const raw = normalizeDayString(yearData[m]?.[emp.code], dCount);
         const c = countStatuses(raw);
         if (m === selectedMonth) {
@@ -172,7 +174,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
     }
 
     return result;
-  }, [employees, yearData, selectedMonth]);
+  }, [employees, yearData, selectedYear, selectedMonth]);
 
   const handleCellClick = (
     e: React.MouseEvent<HTMLButtonElement>,
@@ -499,11 +501,11 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
         )}
       </div>
 
-      {/* Main 2027 Monthly Spreadsheet Grid */}
+      {/* Main Monthly Spreadsheet Grid */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-            <span>سجل شهر {monthName} 2027</span>
+            <span>سجل شهر {monthName} {selectedYear}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
               ·
             </span>
@@ -525,7 +527,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                 ']'}
             {totalsMode === 'month' && `الأعمدة الختامية تعرض إجمالي ${monthName} فقط`}
             {totalsMode === 'cumulative' &&
-              `الأعمدة الختامية تعرض الإجمالي التراكمي من يناير حتى ${monthName} 2027`}
+              `الأعمدة الختامية تعرض الإجمالي التراكمي من يناير حتى ${monthName} ${selectedYear}`}
           </div>
         </div>
 
@@ -561,7 +563,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                     <th
                       key={d.day}
                       scope="col"
-                      title={`${d.weekdayLabel} ${d.day} ${monthName} 2027`}
+                      title={`${d.weekdayLabel} ${d.day} ${monthName} ${selectedYear}`}
                       className={`border-l border-slate-700/80 px-0.5 sm:px-1 py-1.5 text-center min-w-[38px] sm:min-w-[34px] select-none ${
                         d.isFriday ? 'bg-slate-800 text-amber-200' : ''
                       }`}

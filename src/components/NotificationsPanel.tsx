@@ -6,12 +6,13 @@ import {
   MONTHLY_LEAVE_ALERT_LIMIT,
   YearAttendanceData,
   countStatuses,
-  getDaysInMonth2027,
+  getDaysInMonth,
   normalizeDayString,
 } from '../types/attendance';
 import { AlertRuleMode, getAlertMetricCount } from './AttendanceGrid';
 
 interface NotificationsPanelProps {
+  selectedYear: number;
   selectedMonth: number;
   employees: EmployeeRecord[];
   yearData: YearAttendanceData;
@@ -20,6 +21,7 @@ interface NotificationsPanelProps {
 }
 
 export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
+  selectedYear,
   selectedMonth,
   employees,
   yearData,
@@ -28,7 +30,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
 }) => {
   const monthName =
     ARABIC_MONTHS.find((m) => m.month === selectedMonth)?.name || '';
-  const days = getDaysInMonth2027(selectedMonth);
+  const days = getDaysInMonth(selectedYear, selectedMonth);
 
   const monthlyAlerts = employees
     .map((emp) => {
@@ -49,7 +51,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
       let usedA = 0;
       let usedE = 0;
       for (let m = 1; m <= 12; m++) {
-        const d = getDaysInMonth2027(m);
+        const d = getDaysInMonth(selectedYear, m);
         const c = countStatuses(normalizeDayString(yearData[m]?.[emp.code], d));
         usedA += c.A;
         usedE += c.E;
@@ -78,7 +80,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              إشعارات الحد الأقصى الشهري ({monthName} 2027)
+              إشعارات الحد الأقصى الشهري ({monthName} {selectedYear})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               تنبيه تلقائي عند وصول الموظف إلى 3 أيام إجازة أو أكثر خلال الشهر
@@ -163,6 +165,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
                   </p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                     اعتيادي: {counts.A} · عارضة: {counts.E} · غياب: {counts.G}
+                    {counts.I > 0 ? ` · إصابة عمل: ${counts.I}` : ''}
                   </p>
                 </div>
 
@@ -186,7 +189,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800 dark:text-rose-400">
             <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-            <span>تنبيهات استنفاد الرصيد السنوي لعام 2027:</span>
+            <span>تنبيهات استنفاد الرصيد السنوي لعام {selectedYear}:</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {balanceAlerts.map(({ emp, remA, remE }) => (

@@ -1,4 +1,4 @@
-export type AttendanceChar = '_' | 'H' | 'A' | 'E' | 'G' | 'M' | 'F' | 'R' | 'P';
+export type AttendanceChar = '_' | 'H' | 'A' | 'E' | 'G' | 'M' | 'F' | 'R' | 'P' | 'I';
 
 export interface StatusMeta {
   code: AttendanceChar;
@@ -11,6 +11,9 @@ export interface StatusMeta {
   btnBg: string;
 }
 
+export const SUPPORTED_YEARS = [2024, 2025, 2026, 2027] as const;
+export type SupportedYear = (typeof SUPPORTED_YEARS)[number];
+export const DEFAULT_YEAR: SupportedYear = 2027;
 export const TARGET_YEAR = 2027;
 export const MONTHLY_LEAVE_ALERT_LIMIT = 3;
 
@@ -95,6 +98,16 @@ export const STATUS_LIST: StatusMeta[] = [
     cellBorder: 'border-violet-200 dark:border-violet-800/80',
     btnBg: 'bg-violet-700 text-white hover:bg-violet-800',
   },
+  {
+    code: 'I',
+    arabicChar: 'ص',
+    label: 'إصابة عمل',
+    shortLabel: 'إصابة',
+    cellBg: 'bg-orange-50 dark:bg-orange-950/70',
+    cellText: 'text-orange-800 dark:text-orange-300',
+    cellBorder: 'border-orange-200 dark:border-orange-800/80',
+    btnBg: 'bg-orange-600 text-white hover:bg-orange-700',
+  },
 ];
 
 export const STATUS_BY_CODE: Record<AttendanceChar, StatusMeta | null> = {
@@ -107,6 +120,7 @@ export const STATUS_BY_CODE: Record<AttendanceChar, StatusMeta | null> = {
   F: STATUS_LIST[5],
   R: STATUS_LIST[6],
   P: STATUS_LIST[7],
+  I: STATUS_LIST[8],
 };
 
 export const ARABIC_MONTHS: { month: number; name: string }[] = [
@@ -162,6 +176,7 @@ export const DEFAULT_EMPLOYEES: EmployeeRecord[] = [
 
 export type MonthAttendanceMap = Record<string, string>;
 export type YearAttendanceData = Record<number, MonthAttendanceMap>;
+export type MultiYearAttendanceData = Record<number, YearAttendanceData>;
 
 export interface StatusCounts {
   H: number; // حضور
@@ -172,14 +187,19 @@ export interface StatusCounts {
   F: number; // جمعة
   R: number; // إجازة رسمية من الدولة (ر)
   P: number; // إجازة مجمعة من الشركة (PG)
+  I: number; // إصابة عمل (ص)
+}
+
+export function getDaysInMonth(year: number, month: number): number {
+  return new Date(year, month, 0).getDate();
 }
 
 export function getDaysInMonth2027(month: number): number {
-  return new Date(TARGET_YEAR, month, 0).getDate();
+  return getDaysInMonth(DEFAULT_YEAR, month);
 }
 
-export function getDayInfo2027(month: number, day: number) {
-  const date = new Date(TARGET_YEAR, month - 1, day);
+export function getDayInfo(year: number, month: number, day: number) {
+  const date = new Date(year, month - 1, day);
   const weekdayIndex = date.getDay();
   return {
     day,
@@ -189,8 +209,16 @@ export function getDayInfo2027(month: number, day: number) {
   };
 }
 
-export function getEmployeeMonthDocId(empCode: string, month: number): string {
-  return `${empCode}_${TARGET_YEAR}_${String(month).padStart(2, '0')}`;
+export function getDayInfo2027(month: number, day: number) {
+  return getDayInfo(DEFAULT_YEAR, month, day);
+}
+
+export function getEmployeeMonthDocId(
+  empCode: string,
+  month: number,
+  year: number = DEFAULT_YEAR
+): string {
+  return `${empCode}_${year}_${String(month).padStart(2, '0')}`;
 }
 
 export function generateEmployeeCode(): string {
@@ -201,9 +229,10 @@ export function generateEmployeeCode(): string {
 
 export function createEmptyMonthMap(
   month: number,
-  employees: EmployeeRecord[] = DEFAULT_EMPLOYEES
+  employees: EmployeeRecord[] = DEFAULT_EMPLOYEES,
+  year: number = DEFAULT_YEAR
 ): MonthAttendanceMap {
-  const days = getDaysInMonth2027(month);
+  const days = getDaysInMonth(year, month);
   const blank = '_'.repeat(days);
   const map: MonthAttendanceMap = {};
   for (const emp of employees) {
@@ -213,17 +242,28 @@ export function createEmptyMonthMap(
 }
 
 export function createInitialYearData(
-  employees: EmployeeRecord[] = DEFAULT_EMPLOYEES
+  employees: EmployeeRecord[] = DEFAULT_EMPLOYEES,
+  year: number = DEFAULT_YEAR
 ): YearAttendanceData {
   const data: YearAttendanceData = {};
   for (let m = 1; m <= 12; m++) {
-    data[m] = createEmptyMonthMap(m, employees);
+    data[m] = createEmptyMonthMap(m, employees, year);
+  }
+  return data;
+}
+
+export function createInitialMultiYearData(
+  employees: EmployeeRecord[] = DEFAULT_EMPLOYEES
+): MultiYearAttendanceData {
+  const data: MultiYearAttendanceData = {};
+  for (const y of SUPPORTED_YEARS) {
+    data[y] = createInitialYearData(employees, y);
   }
   return data;
 }
 
 export function normalizeDayString(raw: string | undefined, days: number): string {
-  const clean = (raw ?? '').replace(/[^_HAEGMFRP]/g, '');
+  const clean = (raw ?? '').replace(/[^_HAEGMFRPI]/g, '');
   if (clean.length === days) return clean;
   if (clean.length > days) return clean.slice(0, days);
   return clean.padEnd(days, '_');
@@ -235,7 +275,7 @@ export function setCharAt(str: string, index: number, char: AttendanceChar): str
 }
 
 export function countStatuses(dayStr: string): StatusCounts {
-  const counts: StatusCounts = { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0 };
+  const counts: StatusCounts = { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0 };
   for (let i = 0; i < dayStr.length; i++) {
     const ch = dayStr[i] as AttendanceChar;
     if (ch !== '_' && ch in counts) {
@@ -255,9 +295,10 @@ export function sumCounts(a: StatusCounts, b: StatusCounts): StatusCounts {
     F: a.F + b.F,
     R: a.R + b.R,
     P: a.P + b.P,
+    I: a.I + b.I,
   };
 }
 
 export function emptyCounts(): StatusCounts {
-  return { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0 };
+  return { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0 };
 }

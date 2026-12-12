@@ -1,4 +1,8 @@
-import { EmployeeRecord, YearAttendanceData } from '../types/attendance';
+import {
+  EmployeeRecord,
+  MultiYearAttendanceData,
+  YearAttendanceData,
+} from '../types/attendance';
 
 export const INDEXED_DB_NAME = 'quality_attendance_2027_db';
 export const INDEXED_DB_VERSION = 1;
@@ -9,6 +13,7 @@ const STORE_PHOTOS = 'photos';
 
 const RECORD_KEY_EMPLOYEES = 'employees';
 const RECORD_KEY_YEAR_DATA = 'yearData';
+const RECORD_KEY_MULTI_YEAR_DATA = 'multiYearData';
 const RECORD_KEY_CONFIG = 'config';
 
 interface StoredRecord<T = unknown> {
@@ -28,6 +33,7 @@ interface StoredPhoto {
 export interface IndexedDbHydrationResult {
   employees: EmployeeRecord[] | null;
   yearData: YearAttendanceData | null;
+  multiYearData: MultiYearAttendanceData | null;
   photos: Record<string, string> | null;
 }
 
@@ -209,7 +215,12 @@ async function getUsageBreakdown(db: IDBDatabase): Promise<{
 export async function loadAllFromIndexedDB(): Promise<IndexedDbHydrationResult> {
   const db = await openAttendanceIndexedDB();
   if (!db) {
-    return { employees: null, yearData: null, photos: null };
+    return {
+      employees: null,
+      yearData: null,
+      multiYearData: null,
+      photos: null,
+    };
   }
 
   try {
@@ -221,12 +232,15 @@ export async function loadAllFromIndexedDB(): Promise<IndexedDbHydrationResult> 
         const recordsStore = tx.objectStore(STORE_RECORDS);
         const photosStore = tx.objectStore(STORE_PHOTOS);
 
-        const [empRec, yearRec, photoItems] = await Promise.all([
+        const [empRec, yearRec, multiYearRec, photoItems] = await Promise.all([
           idbRequestToPromise<StoredRecord<EmployeeRecord[]> | undefined>(
             recordsStore.get(RECORD_KEY_EMPLOYEES)
           ),
           idbRequestToPromise<StoredRecord<YearAttendanceData> | undefined>(
             recordsStore.get(RECORD_KEY_YEAR_DATA)
+          ),
+          idbRequestToPromise<StoredRecord<MultiYearAttendanceData> | undefined>(
+            recordsStore.get(RECORD_KEY_MULTI_YEAR_DATA)
           ),
           idbRequestToPromise<StoredPhoto[]>(photosStore.getAll()),
         ]);
@@ -252,12 +266,21 @@ export async function loadAllFromIndexedDB(): Promise<IndexedDbHydrationResult> 
             yearRec?.value && typeof yearRec.value === 'object'
               ? yearRec.value
               : null,
+          multiYearData:
+            multiYearRec?.value && typeof multiYearRec.value === 'object'
+              ? multiYearRec.value
+              : null,
           photos,
         };
       }
     );
   } catch {
-    return { employees: null, yearData: null, photos: null };
+    return {
+      employees: null,
+      yearData: null,
+      multiYearData: null,
+      photos: null,
+    };
   }
 }
 
@@ -348,6 +371,42 @@ export async function saveYearDataToIndexedDB(
         sizeBytes: nextBytes,
       };
       await idbRequestToPromise(tx.objectStore(STORE_RECORDS).put(record));
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveMultiYearDataToIndexedDB(
+  multiYearData: MultiYearAttendanceData
+): Promise<boolean> {
+  const db = await openAttendanceIndexedDB();
+  if (!db) return false;
+
+  const nextBytes = estimateByteSize(multiYearData);
+  const usage = await getUsageBreakdown(db);
+  const previousKeyBytes =
+    (usage.recordsByKey[RECORD_KEY_MULTI_YEAR_DATA] || 0) +
+    (usage.recordsByKey[RECORD_KEY_YEAR_DATA] || 0);
+  const projectedTotal =
+    usage.totalRecordsBytes - previousKeyBytes + usage.totalPhotosBytes + nextBytes;
+
+  if (projectedTotal > INDEXED_DB_QUOTA_BYTES) {
+    return false;
+  }
+
+  try {
+    await runTransaction(db, [STORE_RECORDS], 'readwrite', async (tx) => {
+      const store = tx.objectStore(STORE_RECORDS);
+      const record: StoredRecord<MultiYearAttendanceData> = {
+        key: RECORD_KEY_MULTI_YEAR_DATA,
+        value: multiYearData,
+        updatedAt: Date.now(),
+        sizeBytes: nextBytes,
+      };
+      await idbRequestToPromise(store.put(record));
+      await idbRequestToPromise(store.delete(RECORD_KEY_YEAR_DATA));
     });
     return true;
   } catch {

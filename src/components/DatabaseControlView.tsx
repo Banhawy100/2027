@@ -19,19 +19,20 @@ import {
 } from '../db/indexedDb';
 import {
   EmployeeRecord,
-  TARGET_YEAR,
-  YearAttendanceData,
+  MultiYearAttendanceData,
+  SUPPORTED_YEARS,
 } from '../types/attendance';
 
 interface DatabaseControlViewProps {
   employees: EmployeeRecord[];
-  yearData: YearAttendanceData;
+  multiYearData: MultiYearAttendanceData;
   employeePhotos: Record<string, string>;
   isReadOnly?: boolean;
   onSyncLocalDatabase: () => Promise<void>;
   onRestoreBackup: (payload: {
     employees: unknown;
-    yearData: unknown;
+    multiYearData?: unknown;
+    yearData?: unknown;
     employeePhotos?: unknown;
   }) => Promise<boolean>;
   onResetLocalDatabase: () => Promise<void>;
@@ -44,7 +45,8 @@ interface PendingRestorePreview {
   exportedAt?: string;
   payload: {
     employees: unknown;
-    yearData: unknown;
+    multiYearData?: unknown;
+    yearData?: unknown;
     employeePhotos?: unknown;
   };
 }
@@ -61,7 +63,7 @@ function formatBytes(bytes: number): string {
 
 export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
   employees,
-  yearData,
+  multiYearData,
   employeePhotos,
   isReadOnly = false,
   onSyncLocalDatabase,
@@ -93,7 +95,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
 
   useEffect(() => {
     void refreshStats();
-  }, [refreshStats, employees, yearData, employeePhotos]);
+  }, [refreshStats, employees, multiYearData, employeePhotos]);
 
   const usedBytes = stats?.usedBytes ?? 0;
   const quotaBytes = stats?.quotaBytes ?? INDEXED_DB_QUOTA_BYTES;
@@ -142,12 +144,13 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
   const handleExportBackup = () => {
     setFeedback(null);
     const payload = {
-      app: 'Quality_Attendance_2027',
-      version: 1,
-      year: TARGET_YEAR,
+      app: 'Quality_Attendance_2024_2027',
+      version: 2,
+      years: [...SUPPORTED_YEARS],
       exportedAt: new Date().toISOString(),
       employees,
-      yearData,
+      multiYearData,
+      yearData: multiYearData[2027] || {},
       employeePhotos,
     };
 
@@ -158,7 +161,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
     const link = document.createElement('a');
     const dateTag = new Date().toISOString().slice(0, 10);
     link.href = url;
-    link.download = `Quality_2027_IndexedDB_Backup_${dateTag}.json`;
+    link.download = `Quality_2024_2027_IndexedDB_Backup_${dateTag}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -166,7 +169,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
 
     setFeedback({
       type: 'success',
-      text: 'تم تصدير النسخة الاحتياطية الكاملة شاملة الموظفين وسجل الحضور والصور.',
+      text: 'تم تصدير النسخة الاحتياطية الكاملة للأعوام (2024–2027) شاملة الموظفين وسجل الحضور والصور.',
     });
   };
 
@@ -180,17 +183,21 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
+        const hasMultiYear =
+          parsed.multiYearData && typeof parsed.multiYearData === 'object';
+        const hasSingleYear =
+          parsed.yearData && typeof parsed.yearData === 'object';
+
         if (
           !parsed ||
           typeof parsed !== 'object' ||
           !Array.isArray(parsed.employees) ||
           parsed.employees.length === 0 ||
-          !parsed.yearData ||
-          typeof parsed.yearData !== 'object'
+          (!hasMultiYear && !hasSingleYear)
         ) {
           setFeedback({
             type: 'error',
-            text: 'الملف المختار لا يطابق صيغة النسخة الاحتياطية لبرنامج 2027.',
+            text: 'الملف المختار لا يطابق صيغة النسخة الاحتياطية لبرنامج الحضور.',
           });
           setPendingRestore(null);
           return;
@@ -211,7 +218,8 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
               : undefined,
           payload: {
             employees: parsed.employees,
-            yearData: parsed.yearData,
+            multiYearData: hasMultiYear ? parsed.multiYearData : undefined,
+            yearData: hasSingleYear ? parsed.yearData : undefined,
             employeePhotos: photosObj,
           },
         });
@@ -449,7 +457,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
                 مخزن السجلات (records)
               </dt>
               <dd className="font-semibold text-slate-900 dark:text-slate-100 font-mono-num">
-                {employees.length} موظف · 12 شهر ({formatBytes(stats?.recordsBytes ?? 0)})
+                {employees.length} موظف · {SUPPORTED_YEARS.length} سنوات × 12 شهر ({formatBytes(stats?.recordsBytes ?? 0)})
               </dd>
             </div>
             <div className="space-y-1">
@@ -479,7 +487,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
             النسخ الاحتياطي والتحكم في البيانات
           </h3>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            يمكنك تحميل نسخة احتياطية كاملة على جهازك تشمل جدول 2027 وأرصدة الموظفين والصور، أو استعادتها لاحقاً.
+            يمكنك تحميل نسخة احتياطية كاملة على جهازك تشمل جداول الأعوام (2024–2027) وأرصدة الموظفين والصور، أو استعادتها لاحقاً.
           </p>
         </div>
 

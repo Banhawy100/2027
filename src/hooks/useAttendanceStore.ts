@@ -6,6 +6,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  WriteBatch,
   collection,
   doc,
   getDoc,
@@ -32,18 +33,22 @@ import {
   loadAllFromIndexedDB,
   saveAllPhotosToIndexedDB,
   saveEmployeesToIndexedDB,
-  saveYearDataToIndexedDB,
+  saveMultiYearDataToIndexedDB,
 } from '../db/indexedDb';
 import {
   AttendanceChar,
   DEFAULT_EMPLOYEES,
+  DEFAULT_YEAR,
   EmployeeRecord,
-  TARGET_YEAR,
+  MultiYearAttendanceData,
+  SUPPORTED_YEARS,
+  SupportedYear,
   YearAttendanceData,
+  createInitialMultiYearData,
   createInitialYearData,
   generateEmployeeCode,
-  getDayInfo2027,
-  getDaysInMonth2027,
+  getDayInfo,
+  getDaysInMonth,
   getEmployeeMonthDocId,
   normalizeDayString,
   setCharAt,
@@ -51,7 +56,22 @@ import {
 
 const LS_EMPLOYEES_KEY = 'quality_2027_employees_v1';
 const LS_YEAR_DATA_KEY = 'quality_2027_year_data_v1';
+const LS_MULTI_YEAR_DATA_KEY = 'quality_2027_multi_year_data_v1';
 const LS_PHOTOS_KEY = 'quality_2027_employee_photos_v1';
+
+async function commitInChunks(
+  operations: ((batch: WriteBatch) => void)[],
+  chunkSize: number = 400
+): Promise<void> {
+  for (let i = 0; i < operations.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    const slice = operations.slice(i, i + chunkSize);
+    for (const op of slice) {
+      op(batch);
+    }
+    await batch.commit();
+  }
+}
 
 function sanitizePhotos(parsed: unknown): Record<string, string> {
   if (!parsed || typeof parsed !== 'object') return {};
@@ -120,13 +140,14 @@ function loadLocalEmployees(): EmployeeRecord[] {
 
 function sanitizeYearData(
   parsed: unknown,
-  emps: EmployeeRecord[]
+  emps: EmployeeRecord[],
+  year: number = DEFAULT_YEAR
 ): YearAttendanceData {
-  const base = createInitialYearData(emps);
+  const base = createInitialYearData(emps, year);
   if (!parsed || typeof parsed !== 'object') return base;
   const parsedObj = parsed as Record<string, unknown>;
   for (let m = 1; m <= 12; m++) {
-    const days = getDaysInMonth2027(m);
+    const days = getDaysInMonth(year, m);
     const monthObj = parsedObj[m];
     if (monthObj && typeof monthObj === 'object') {
       const monthRecord = monthObj as Record<string, unknown>;
@@ -142,20 +163,45 @@ function sanitizeYearData(
   return base;
 }
 
-function loadLocalYearData(emps: EmployeeRecord[]): YearAttendanceData {
+function sanitizeMultiYearData(
+  parsed: unknown,
+  emps: EmployeeRecord[],
+  legacy2027?: unknown
+): MultiYearAttendanceData {
+  const base = createInitialMultiYearData(emps);
+  if (parsed && typeof parsed === 'object') {
+    const parsedObj = parsed as Record<string, unknown>;
+    for (const y of SUPPORTED_YEARS) {
+      if (parsedObj[y] && typeof parsedObj[y] === 'object') {
+        base[y] = sanitizeYearData(parsedObj[y], emps, y);
+      }
+    }
+  } else if (legacy2027 && typeof legacy2027 === 'object') {
+    base[DEFAULT_YEAR] = sanitizeYearData(legacy2027, emps, DEFAULT_YEAR);
+  }
+  return base;
+}
+
+function loadLocalMultiYearData(emps: EmployeeRecord[]): MultiYearAttendanceData {
   try {
-    const raw = localStorage.getItem(LS_YEAR_DATA_KEY);
-    if (!raw) return createInitialYearData(emps);
-    return sanitizeYearData(JSON.parse(raw), emps);
+    const multiRaw = localStorage.getItem(LS_MULTI_YEAR_DATA_KEY);
+    if (multiRaw) {
+      return sanitizeMultiYearData(JSON.parse(multiRaw), emps);
+    }
+    const legacyRaw = localStorage.getItem(LS_YEAR_DATA_KEY);
+    if (legacyRaw) {
+      return sanitizeMultiYearData(null, emps, JSON.parse(legacyRaw));
+    }
+    return createInitialMultiYearData(emps);
   } catch {
-    return createInitialYearData(emps);
+    return createInitialMultiYearData(emps);
   }
 }
 
 export function useAttendanceStore() {
   const [employees, setEmployees] = useState<EmployeeRecord[]>(loadLocalEmployees);
-  const [yearData, setYearData] = useState<YearAttendanceData>(() =>
-    loadLocalYearData(loadLocalEmployees())
+  const [multiYearData, setMultiYearData] = useState<MultiYearAttendanceData>(
+    () => loadLocalMultiYearData(loadLocalEmployees())
   );
   const [employeePhotos, setEmployeePhotos] = useState<Record<string, string>>(
     loadLocalPhotos
@@ -168,8 +214,8 @@ export function useAttendanceStore() {
 
   const employeesRef = useRef(employees);
   employeesRef.current = employees;
-  const yearDataRef = useRef(yearData);
-  yearDataRef.current = yearData;
+  const multiYearDataRef = useRef(multiYearData);
+  multiYearDataRef.current = multiYearData;
   const employeePhotosRef = useRef(employeePhotos);
   employeePhotosRef.current = employeePhotos;
 
@@ -188,7 +234,7 @@ export function useAttendanceStore() {
         idbHydratedRef.current = true;
         await Promise.all([
           saveEmployeesToIndexedDB(employeesRef.current),
-          saveYearDataToIndexedDB(yearDataRef.current),
+          saveMultiYearDataToIndexedDB(multiYearDataRef.current),
           saveAllPhotosToIndexedDB(employeePhotosRef.current),
         ]);
         return;
@@ -207,11 +253,22 @@ export function useAttendanceStore() {
           await saveEmployeesToIndexedDB(resolvedEmployees);
         }
 
-        if (idbData.yearData) {
-          const cleanYear = sanitizeYearData(idbData.yearData, resolvedEmployees);
-          setYearData(cleanYear);
+        if (idbData.multiYearData) {
+          const cleanMulti = sanitizeMultiYearData(
+            idbData.multiYearData,
+            resolvedEmployees
+          );
+          setMultiYearData(cleanMulti);
+        } else if (idbData.yearData) {
+          const cleanMulti = sanitizeMultiYearData(
+            null,
+            resolvedEmployees,
+            idbData.yearData
+          );
+          setMultiYearData(cleanMulti);
+          await saveMultiYearDataToIndexedDB(cleanMulti);
         } else {
-          await saveYearDataToIndexedDB(yearDataRef.current);
+          await saveMultiYearDataToIndexedDB(multiYearDataRef.current);
         }
       }
 
@@ -255,14 +312,21 @@ export function useAttendanceStore() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(LS_YEAR_DATA_KEY, JSON.stringify(yearData));
+      localStorage.setItem(
+        LS_MULTI_YEAR_DATA_KEY,
+        JSON.stringify(multiYearData)
+      );
+      localStorage.setItem(
+        LS_YEAR_DATA_KEY,
+        JSON.stringify(multiYearData[DEFAULT_YEAR] || {})
+      );
     } catch {
       // ignore storage quota errors
     }
     if (idbHydratedRef.current) {
-      void saveYearDataToIndexedDB(yearData);
+      void saveMultiYearDataToIndexedDB(multiYearData);
     }
-  }, [yearData]);
+  }, [multiYearData]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -290,46 +354,63 @@ export function useAttendanceStore() {
         const wsSnap = await getDoc(wsRef);
 
         if (!wsSnap.exists()) {
-          const batch = writeBatch(db);
-          batch.set(wsRef, {
-            ownerId: uid,
-            year: TARGET_YEAR,
-            title: 'حضور وانصراف فريق الجودة لعام 2027',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+          const ops: ((batch: WriteBatch) => void)[] = [];
+          ops.push((batch) => {
+            batch.set(wsRef, {
+              ownerId: uid,
+              year: DEFAULT_YEAR,
+              title: 'حضور وانصراف فريق الجودة (2024 - 2027)',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
           });
 
           const currentEmps = employeesRef.current;
-          const currentYear = yearDataRef.current;
+          const currentMulti = multiYearDataRef.current;
 
           for (const emp of currentEmps) {
             const empRef = doc(db, 'workspaces', uid, 'employees', emp.code);
-            batch.set(empRef, {
-              ownerId: uid,
-              code: emp.code,
-              order: emp.order,
-              name: emp.name.slice(0, 60),
-              annualBalance: Math.max(0, Math.min(365, emp.annualBalance)),
-              casualBalance: Math.max(0, Math.min(365, emp.casualBalance)),
-              updatedAt: serverTimestamp(),
-            });
-
-            for (let m = 1; m <= 12; m++) {
-              const days = getDaysInMonth2027(m);
-              const recId = getEmployeeMonthDocId(emp.code, m);
-              const recRef = doc(db, 'workspaces', uid, 'employeeMonths', recId);
-              batch.set(recRef, {
+            ops.push((batch) => {
+              batch.set(empRef, {
                 ownerId: uid,
-                employeeId: emp.code,
-                month: m,
-                year: TARGET_YEAR,
-                days: normalizeDayString(currentYear[m]?.[emp.code], days),
+                code: emp.code,
+                order: emp.order,
+                name: emp.name.slice(0, 60),
+                annualBalance: Math.max(0, Math.min(365, emp.annualBalance)),
+                casualBalance: Math.max(0, Math.min(365, emp.casualBalance)),
                 updatedAt: serverTimestamp(),
               });
+            });
+
+            for (const y of SUPPORTED_YEARS) {
+              for (let m = 1; m <= 12; m++) {
+                const days = getDaysInMonth(y, m);
+                const recId = getEmployeeMonthDocId(emp.code, m, y);
+                const recRef = doc(
+                  db,
+                  'workspaces',
+                  uid,
+                  'employeeMonths',
+                  recId
+                );
+                ops.push((batch) => {
+                  batch.set(recRef, {
+                    ownerId: uid,
+                    employeeId: emp.code,
+                    month: m,
+                    year: y,
+                    days: normalizeDayString(
+                      currentMulti[y]?.[m]?.[emp.code],
+                      days
+                    ),
+                    updatedAt: serverTimestamp(),
+                  });
+                });
+              }
             }
           }
 
-          await batch.commit();
+          await commitInChunks(ops);
         } else {
           // Ensure employeeMonths exist if upgrading from an earlier workspace
           const emCheck = await getDocs(
@@ -340,28 +421,32 @@ export function useAttendanceStore() {
             )
           );
           if (emCheck.empty) {
-            const batch = writeBatch(db);
+            const ops: ((batch: WriteBatch) => void)[] = [];
             for (const emp of employeesRef.current) {
-              for (let m = 1; m <= 12; m++) {
-                const days = getDaysInMonth2027(m);
-                const recId = getEmployeeMonthDocId(emp.code, m);
-                batch.set(
-                  doc(db, 'workspaces', uid, 'employeeMonths', recId),
-                  {
-                    ownerId: uid,
-                    employeeId: emp.code,
-                    month: m,
-                    year: TARGET_YEAR,
-                    days: normalizeDayString(
-                      yearDataRef.current[m]?.[emp.code],
-                      days
-                    ),
-                    updatedAt: serverTimestamp(),
-                  }
-                );
+              for (const y of SUPPORTED_YEARS) {
+                for (let m = 1; m <= 12; m++) {
+                  const days = getDaysInMonth(y, m);
+                  const recId = getEmployeeMonthDocId(emp.code, m, y);
+                  ops.push((batch) => {
+                    batch.set(
+                      doc(db, 'workspaces', uid, 'employeeMonths', recId),
+                      {
+                        ownerId: uid,
+                        employeeId: emp.code,
+                        month: m,
+                        year: y,
+                        days: normalizeDayString(
+                          multiYearDataRef.current[y]?.[m]?.[emp.code],
+                          days
+                        ),
+                        updatedAt: serverTimestamp(),
+                      }
+                    );
+                  });
+                }
               }
             }
-            await batch.commit();
+            await commitInChunks(ops);
           }
         }
 
@@ -402,24 +487,34 @@ export function useAttendanceStore() {
         const monthListQuery = query(
           collection(db, 'workspaces', uid, 'employeeMonths'),
           where('ownerId', '==', uid),
-          limit(2500)
+          limit(10000)
         );
         unsubMonths = onSnapshot(
           monthListQuery,
           (snapshot) => {
             if (snapshot.empty) return;
-            setYearData((prev) => {
-              const next: YearAttendanceData = { ...prev };
-              for (let m = 1; m <= 12; m++) {
-                next[m] = { ...(next[m] || {}) };
+            setMultiYearData((prev) => {
+              const next: MultiYearAttendanceData = { ...prev };
+              for (const y of SUPPORTED_YEARS) {
+                const yearObj: YearAttendanceData = { ...(next[y] || {}) };
+                for (let m = 1; m <= 12; m++) {
+                  yearObj[m] = { ...(yearObj[m] || {}) };
+                }
+                next[y] = yearObj;
               }
               snapshot.docs.forEach((d) => {
                 const data = d.data();
+                const y = Number(data.year || DEFAULT_YEAR);
                 const m = Number(data.month);
                 const empId = String(data.employeeId || '');
-                if (m >= 1 && m <= 12 && empId) {
-                  const days = getDaysInMonth2027(m);
-                  next[m][empId] = normalizeDayString(
+                if (
+                  SUPPORTED_YEARS.includes(y as SupportedYear) &&
+                  m >= 1 &&
+                  m <= 12 &&
+                  empId
+                ) {
+                  const days = getDaysInMonth(y, m);
+                  next[y][m][empId] = normalizeDayString(
                     typeof data.days === 'string' ? data.days : undefined,
                     days
                   );
@@ -473,31 +568,35 @@ export function useAttendanceStore() {
 
   const updateAttendanceCell = useCallback(
     async (
+      year: number,
       month: number,
       empCode: string,
       day: number,
       char: AttendanceChar
     ) => {
-      const days = getDaysInMonth2027(month);
+      const days = getDaysInMonth(year, month);
       const currentStr = normalizeDayString(
-        yearDataRef.current[month]?.[empCode],
+        multiYearDataRef.current[year]?.[month]?.[empCode],
         days
       );
       const nextStr = setCharAt(currentStr, day - 1, char);
       if (nextStr === currentStr) return;
 
       localEditedBeforeHydrationRef.current = true;
-      setYearData((prev) => ({
+      setMultiYearData((prev) => ({
         ...prev,
-        [month]: {
-          ...(prev[month] || {}),
-          [empCode]: nextStr,
+        [year]: {
+          ...(prev[year] || {}),
+          [month]: {
+            ...(prev[year]?.[month] || {}),
+            [empCode]: nextStr,
+          },
         },
       }));
 
       const currentUser = auth.currentUser;
       if (currentUser && currentUser.emailVerified) {
-        const recId = getEmployeeMonthDocId(empCode, month);
+        const recId = getEmployeeMonthDocId(empCode, month, year);
         const path = `workspaces/${currentUser.uid}/employeeMonths/${recId}`;
         const docRef = doc(
           db,
@@ -520,7 +619,7 @@ export function useAttendanceStore() {
                 ownerId: currentUser.uid,
                 employeeId: empCode,
                 month,
-                year: TARGET_YEAR,
+                year,
                 days: nextStr,
                 updatedAt: serverTimestamp(),
               });
@@ -540,11 +639,12 @@ export function useAttendanceStore() {
 
   const batchUpdateMonth = useCallback(
     async (
+      year: number,
       month: number,
       mode: 'fill_fridays' | 'fill_present_empty' | 'clear_month'
     ) => {
-      const days = getDaysInMonth2027(month);
-      const prevMonth = yearDataRef.current[month] || {};
+      const days = getDaysInMonth(year, month);
+      const prevMonth = multiYearDataRef.current[year]?.[month] || {};
       const nextMonth: Record<string, string> = { ...prevMonth };
       const currentEmps = employeesRef.current;
 
@@ -553,7 +653,7 @@ export function useAttendanceStore() {
         let result = '';
         for (let d = 1; d <= days; d++) {
           const existingChar = currentStr[d - 1] as AttendanceChar;
-          const { isFriday } = getDayInfo2027(month, d);
+          const { isFriday } = getDayInfo(year, month, d);
 
           if (mode === 'clear_month') {
             result += '_';
@@ -571,9 +671,12 @@ export function useAttendanceStore() {
       }
 
       localEditedBeforeHydrationRef.current = true;
-      setYearData((prev) => ({
+      setMultiYearData((prev) => ({
         ...prev,
-        [month]: nextMonth,
+        [year]: {
+          ...(prev[year] || {}),
+          [month]: nextMonth,
+        },
       }));
 
       const currentUser = auth.currentUser;
@@ -581,22 +684,21 @@ export function useAttendanceStore() {
         const path = `workspaces/${currentUser.uid}/employeeMonths`;
         setCloudSyncing(true);
         try {
-          const batch = writeBatch(db);
-          for (const emp of currentEmps) {
-            const recId = getEmployeeMonthDocId(emp.code, month);
+          const ops = currentEmps.map((emp) => (batch: WriteBatch) => {
+            const recId = getEmployeeMonthDocId(emp.code, month, year);
             batch.set(
               doc(db, 'workspaces', currentUser.uid, 'employeeMonths', recId),
               {
                 ownerId: currentUser.uid,
                 employeeId: emp.code,
                 month,
-                year: TARGET_YEAR,
+                year,
                 days: nextMonth[emp.code],
                 updatedAt: serverTimestamp(),
               }
             );
-          }
-          await batch.commit();
+          });
+          await commitInChunks(ops);
         } catch (error) {
           handleFirestoreError(error, OperationType.WRITE, path);
         } finally {
@@ -695,14 +797,18 @@ export function useAttendanceStore() {
 
       localEditedBeforeHydrationRef.current = true;
       setEmployees((prev) => [...prev, newEmp]);
-      setYearData((prev) => {
-        const next: YearAttendanceData = { ...prev };
-        for (let m = 1; m <= 12; m++) {
-          const days = getDaysInMonth2027(m);
-          next[m] = {
-            ...(next[m] || {}),
-            [code]: '_'.repeat(days),
-          };
+      setMultiYearData((prev) => {
+        const next: MultiYearAttendanceData = { ...prev };
+        for (const y of SUPPORTED_YEARS) {
+          const yearObj: YearAttendanceData = { ...(next[y] || {}) };
+          for (let m = 1; m <= 12; m++) {
+            const days = getDaysInMonth(y, m);
+            yearObj[m] = {
+              ...(yearObj[m] || {}),
+              [code]: '_'.repeat(days),
+            };
+          }
+          next[y] = yearObj;
         }
         return next;
       });
@@ -712,32 +818,41 @@ export function useAttendanceStore() {
         const path = `workspaces/${currentUser.uid}/employees/${code}`;
         setCloudSyncing(true);
         try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'workspaces', currentUser.uid, 'employees', code), {
-            ownerId: currentUser.uid,
-            code,
-            order: nextOrder,
-            name: cleanName,
-            annualBalance: safeAnnual,
-            casualBalance: safeCasual,
-            updatedAt: serverTimestamp(),
-          });
-          for (let m = 1; m <= 12; m++) {
-            const days = getDaysInMonth2027(m);
-            const recId = getEmployeeMonthDocId(code, m);
+          const ops: ((batch: WriteBatch) => void)[] = [];
+          ops.push((batch) => {
             batch.set(
-              doc(db, 'workspaces', currentUser.uid, 'employeeMonths', recId),
+              doc(db, 'workspaces', currentUser.uid, 'employees', code),
               {
                 ownerId: currentUser.uid,
-                employeeId: code,
-                month: m,
-                year: TARGET_YEAR,
-                days: '_'.repeat(days),
+                code,
+                order: nextOrder,
+                name: cleanName,
+                annualBalance: safeAnnual,
+                casualBalance: safeCasual,
                 updatedAt: serverTimestamp(),
               }
             );
+          });
+          for (const y of SUPPORTED_YEARS) {
+            for (let m = 1; m <= 12; m++) {
+              const days = getDaysInMonth(y, m);
+              const recId = getEmployeeMonthDocId(code, m, y);
+              ops.push((batch) => {
+                batch.set(
+                  doc(db, 'workspaces', currentUser.uid, 'employeeMonths', recId),
+                  {
+                    ownerId: currentUser.uid,
+                    employeeId: code,
+                    month: m,
+                    year: y,
+                    days: '_'.repeat(days),
+                    updatedAt: serverTimestamp(),
+                  }
+                );
+              });
+            }
           }
-          await batch.commit();
+          await commitInChunks(ops);
         } catch (error) {
           handleFirestoreError(error, OperationType.CREATE, path);
         } finally {
@@ -778,14 +893,19 @@ export function useAttendanceStore() {
       delete copy[empCode];
       return copy;
     });
-    setYearData((prev) => {
-      const next: YearAttendanceData = { ...prev };
-      for (let m = 1; m <= 12; m++) {
-        if (next[m] && empCode in next[m]) {
-          const copy = { ...next[m] };
-          delete copy[empCode];
-          next[m] = copy;
+    setMultiYearData((prev) => {
+      const next: MultiYearAttendanceData = { ...prev };
+      for (const y of SUPPORTED_YEARS) {
+        if (!next[y]) continue;
+        const yearObj: YearAttendanceData = { ...next[y] };
+        for (let m = 1; m <= 12; m++) {
+          if (yearObj[m] && empCode in yearObj[m]) {
+            const copy = { ...yearObj[m] };
+            delete copy[empCode];
+            yearObj[m] = copy;
+          }
         }
+        next[y] = yearObj;
       }
       return next;
     });
@@ -795,15 +915,23 @@ export function useAttendanceStore() {
       const path = `workspaces/${currentUser.uid}/employees/${empCode}`;
       setCloudSyncing(true);
       try {
-        const batch = writeBatch(db);
-        batch.delete(doc(db, 'workspaces', currentUser.uid, 'employees', empCode));
-        for (let m = 1; m <= 12; m++) {
-          const recId = getEmployeeMonthDocId(empCode, m);
+        const ops: ((batch: WriteBatch) => void)[] = [];
+        ops.push((batch) => {
           batch.delete(
-            doc(db, 'workspaces', currentUser.uid, 'employeeMonths', recId)
+            doc(db, 'workspaces', currentUser.uid, 'employees', empCode)
           );
+        });
+        for (const y of SUPPORTED_YEARS) {
+          for (let m = 1; m <= 12; m++) {
+            const recId = getEmployeeMonthDocId(empCode, m, y);
+            ops.push((batch) => {
+              batch.delete(
+                doc(db, 'workspaces', currentUser.uid, 'employeeMonths', recId)
+              );
+            });
+          }
         }
-        await batch.commit();
+        await commitInChunks(ops);
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, path);
       } finally {
@@ -831,8 +959,7 @@ export function useAttendanceStore() {
         const path = `workspaces/${currentUser.uid}/employees`;
         setCloudSyncing(true);
         try {
-          const batch = writeBatch(db);
-          for (const emp of employeesRef.current) {
+          const ops = employeesRef.current.map((emp) => (batch: WriteBatch) => {
             batch.update(
               doc(db, 'workspaces', currentUser.uid, 'employees', emp.code),
               {
@@ -841,8 +968,8 @@ export function useAttendanceStore() {
                 updatedAt: serverTimestamp(),
               }
             );
-          }
-          await batch.commit();
+          });
+          await commitInChunks(ops);
         } catch (error) {
           handleFirestoreError(error, OperationType.UPDATE, path);
         } finally {
@@ -857,7 +984,7 @@ export function useAttendanceStore() {
     await ensureIndexedDbConfig();
     await Promise.all([
       saveEmployeesToIndexedDB(employeesRef.current),
-      saveYearDataToIndexedDB(yearDataRef.current),
+      saveMultiYearDataToIndexedDB(multiYearDataRef.current),
       saveAllPhotosToIndexedDB(employeePhotosRef.current),
     ]);
   }, []);
@@ -865,7 +992,8 @@ export function useAttendanceStore() {
   const restoreLocalBackup = useCallback(
     async (payload: {
       employees: unknown;
-      yearData: unknown;
+      yearData?: unknown;
+      multiYearData?: unknown;
       employeePhotos?: unknown;
     }): Promise<boolean> => {
       if (!Array.isArray(payload.employees) || payload.employees.length === 0) {
@@ -873,20 +1001,24 @@ export function useAttendanceStore() {
       }
 
       const nextEmployees = sanitizeEmployees(payload.employees);
-      const nextYearData = sanitizeYearData(payload.yearData, nextEmployees);
+      const nextMultiYearData = sanitizeMultiYearData(
+        payload.multiYearData,
+        nextEmployees,
+        payload.yearData
+      );
       const nextPhotos = sanitizePhotos(payload.employeePhotos);
 
       localEditedBeforeHydrationRef.current = true;
       idbHydratedRef.current = true;
 
       setEmployees(nextEmployees);
-      setYearData(nextYearData);
+      setMultiYearData(nextMultiYearData);
       setEmployeePhotos(nextPhotos);
 
       await ensureIndexedDbConfig();
       await Promise.all([
         saveEmployeesToIndexedDB(nextEmployees),
-        saveYearDataToIndexedDB(nextYearData),
+        saveMultiYearDataToIndexedDB(nextMultiYearData),
         saveAllPhotosToIndexedDB(nextPhotos),
       ]);
 
@@ -896,13 +1028,14 @@ export function useAttendanceStore() {
   );
 
   const resetLocalDatabase = useCallback(async () => {
-    const defaultYear = createInitialYearData(DEFAULT_EMPLOYEES);
+    const defaultMultiYear = createInitialMultiYearData(DEFAULT_EMPLOYEES);
     localEditedBeforeHydrationRef.current = true;
     idbHydratedRef.current = true;
 
     try {
       localStorage.removeItem(LS_EMPLOYEES_KEY);
       localStorage.removeItem(LS_YEAR_DATA_KEY);
+      localStorage.removeItem(LS_MULTI_YEAR_DATA_KEY);
       localStorage.removeItem(LS_PHOTOS_KEY);
     } catch {
       // ignore storage errors
@@ -912,19 +1045,19 @@ export function useAttendanceStore() {
     await ensureIndexedDbConfig();
 
     setEmployees(DEFAULT_EMPLOYEES);
-    setYearData(defaultYear);
+    setMultiYearData(defaultMultiYear);
     setEmployeePhotos({});
 
     await Promise.all([
       saveEmployeesToIndexedDB(DEFAULT_EMPLOYEES),
-      saveYearDataToIndexedDB(defaultYear),
+      saveMultiYearDataToIndexedDB(defaultMultiYear),
       saveAllPhotosToIndexedDB({}),
     ]);
   }, []);
 
   return {
     employees,
-    yearData,
+    multiYearData,
     employeePhotos,
     user,
     authReady,

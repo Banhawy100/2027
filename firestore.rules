@@ -47,7 +47,8 @@ service cloud.firestore {
         && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.ownerId == request.auth.uid
         && data.year is int
-        && data.year == 2027
+        && data.year >= 2024
+        && data.year <= 2027
         && data.title is string
         && data.title.size() >= 1
         && data.title.size() <= 120
@@ -86,7 +87,7 @@ service cloud.firestore {
       return val is string
         && val.size() >= 28
         && val.size() <= 31
-        && val.matches('^[_HAEGMFRP]{28,31}$');
+        && val.matches('^[_HAEGMFRPI]{28,31}$');
     }
 
     function isValidEmployeeMonth(data) {
@@ -105,7 +106,8 @@ service cloud.firestore {
         && data.month >= 1
         && data.month <= 12
         && data.year is int
-        && data.year == 2027
+        && data.year >= 2024
+        && data.year <= 2027
         && isValidDayString(data.days)
         && data.updatedAt is timestamp;
     }
@@ -171,7 +173,7 @@ service cloud.firestore {
       match /employeeMonths/{recordId} {
         allow get: if isWorkspaceOwner(workspaceId)
           && isValidId(recordId)
-          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$');
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_202[4-7]_(0[1-9]|1[0-2])$');
 
         allow list: if isVerifiedUser()
           && request.auth.uid == workspaceId
@@ -179,14 +181,14 @@ service cloud.firestore {
 
         allow create: if isWorkspaceOwner(workspaceId)
           && isValidId(recordId)
-          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$')
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_202[4-7]_(0[1-9]|1[0-2])$')
           && isValidEmployeeMonth(incoming())
           && incoming().updatedAt == request.time
           && parentWorkspaceExists(workspaceId);
 
         allow update: if isWorkspaceOwner(workspaceId)
           && isValidId(recordId)
-          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$')
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_202[4-7]_(0[1-9]|1[0-2])$')
           && isValidEmployeeMonth(incoming())
           && incoming().ownerId == existing().ownerId
           && incoming().employeeId == existing().employeeId
@@ -197,7 +199,7 @@ service cloud.firestore {
 
         allow delete: if isWorkspaceOwner(workspaceId)
           && isValidId(recordId)
-          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$');
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_202[4-7]_(0[1-9]|1[0-2])$');
       }
     }
   }

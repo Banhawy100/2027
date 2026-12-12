@@ -8,18 +8,20 @@ import {
   YearAttendanceData,
   countStatuses,
   emptyCounts,
-  getDaysInMonth2027,
+  getDaysInMonth,
   normalizeDayString,
   sumCounts,
 } from '../types/attendance';
 
 interface AnnualSummaryViewProps {
+  selectedYear: number;
   employees: EmployeeRecord[];
   yearData: YearAttendanceData;
   initialThroughMonth: number;
 }
 
 export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
+  selectedYear,
   employees,
   yearData,
   initialThroughMonth,
@@ -32,7 +34,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
       const monthlyLeaves: number[] = [];
 
       for (let m = 1; m <= 12; m++) {
-        const d = getDaysInMonth2027(m);
+        const d = getDaysInMonth(selectedYear, m);
         const c = countStatuses(normalizeDayString(yearData[m]?.[emp.code], d));
         monthlyLeaves.push(c.A + c.E);
         if (m <= throughMonth) {
@@ -48,7 +50,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
         remCasual: emp.casualBalance - cumulative.E,
       };
     });
-  }, [employees, yearData, throughMonth]);
+  }, [employees, yearData, throughMonth, selectedYear]);
 
   const throughMonthName =
     ARABIC_MONTHS.find((m) => m.month === throughMonth)?.name || '';
@@ -65,6 +67,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
       'جمعة (ج)',
       'إجازة رسمية (ر)',
       'إجازة مجمعة (PG)',
+      'إصابة عمل (ص)',
       'رصيد اعتيادي كلي',
       'متبقي اعتيادي',
       'رصيد عارضة كلي',
@@ -85,6 +88,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
           row.cumulative.F,
           row.cumulative.R,
           row.cumulative.P,
+          row.cumulative.I,
           row.emp.annualBalance,
           row.remAnnual,
           row.emp.casualBalance,
@@ -99,7 +103,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Quality_Attendance_2027_Jan_to_${throughMonth}.csv`;
+    link.download = `Quality_Attendance_${selectedYear}_Jan_to_${throughMonth}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -111,10 +115,10 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 no-print">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            التقرير التراكمي من يناير حتى {throughMonthName} 2027
+            التقرير التراكمي من يناير حتى {throughMonthName} {selectedYear}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            تجميع تلقائي لكل شهر مع الشهر التالي حتى نهاية عام 2027 مع رصد الإجازات المتبقية
+            تجميع تلقائي لكل شهر مع الشهر التالي حتى نهاية عام {selectedYear} مع رصد الإجازات المتبقية
           </p>
         </div>
 
@@ -134,7 +138,7 @@ export const AnnualSummaryView: React.FC<AnnualSummaryViewProps> = ({
             >
               {ARABIC_MONTHS.map((m) => (
                 <option key={m.month} value={m.month}>
-                  {m.name} 2027
+                  {m.name} {selectedYear}
                 </option>
               ))}
             </select>

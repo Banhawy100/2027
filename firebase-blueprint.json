@@ -105,14 +105,14 @@
         },
         "year": {
           "type": "number",
-          "description": "Calendar year (2027)."
+          "description": "Calendar year (2024 - 2027)."
         },
         "days": {
           "type": "string",
           "description": "Encoded daily statuses for the month.",
           "minLength": 28,
           "maxLength": 31,
-          "pattern": "^[_HAEGMFRP]{28,31}$"
+          "pattern": "^[_HAEGMFRPI]{28,31}$"
         },
         "updatedAt": {
           "type": "string",

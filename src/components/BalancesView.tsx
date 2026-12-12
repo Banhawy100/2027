@@ -13,12 +13,13 @@ import {
   YearAttendanceData,
   countStatuses,
   emptyCounts,
-  getDaysInMonth2027,
+  getDaysInMonth,
   normalizeDayString,
   sumCounts,
 } from '../types/attendance';
 
 interface BalancesViewProps {
+  selectedYear: number;
   employees: EmployeeRecord[];
   yearData: YearAttendanceData;
   isReadOnly?: boolean;
@@ -40,6 +41,7 @@ interface BalancesViewProps {
 }
 
 export const BalancesView: React.FC<BalancesViewProps> = ({
+  selectedYear,
   employees,
   yearData,
   isReadOnly = false,
@@ -67,7 +69,7 @@ export const BalancesView: React.FC<BalancesViewProps> = ({
     for (const emp of employees) {
       let acc = emptyCounts();
       for (let m = 1; m <= 12; m++) {
-        const d = getDaysInMonth2027(m);
+        const d = getDaysInMonth(selectedYear, m);
         acc = sumCounts(
           acc,
           countStatuses(normalizeDayString(yearData[m]?.[emp.code], d))
@@ -76,7 +78,7 @@ export const BalancesView: React.FC<BalancesViewProps> = ({
       map[emp.code] = acc;
     }
     return map;
-  }, [employees, yearData]);
+  }, [employees, yearData, selectedYear]);
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,7 +207,7 @@ export const BalancesView: React.FC<BalancesViewProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
               <Users className="w-5 h-5 text-slate-700 dark:text-slate-300" />
-              <span>الأرصدة السنوية لجميع الموظفين ({employees.length})</span>
+              <span>الأرصدة السنوية لجميع الموظفين لعام {selectedYear} ({employees.length})</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               وضع العرض فقط — استعراض الرصيد الكلي والمستخدم والمتبقي لكل موظف أو فتح ملفه المنفصل.
@@ -220,7 +222,7 @@ export const BalancesView: React.FC<BalancesViewProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
               <Users className="w-5 h-5 text-slate-700 dark:text-slate-300" />
-              <span>إدارة الأرصدة السنوية لجميع الموظفين ({employees.length})</span>
+              <span>إدارة الأرصدة السنوية لجميع الموظفين لعام {selectedYear} ({employees.length})</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               عدّل الرصيد الكلي للاعتيادي والعارضة لكل موظف أو احذف أي موظف أو افتح ملفه المنفصل.

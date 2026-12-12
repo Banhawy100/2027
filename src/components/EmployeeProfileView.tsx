@@ -20,7 +20,7 @@ import {
   YearAttendanceData,
   countStatuses,
   emptyCounts,
-  getDaysInMonth2027,
+  getDaysInMonth,
   normalizeDayString,
   sumCounts,
 } from '../types/attendance';
@@ -72,6 +72,7 @@ function compressImageToAvatar(file: File): Promise<string> {
 }
 
 interface EmployeeProfileViewProps {
+  selectedYear: number;
   employees: EmployeeRecord[];
   yearData: YearAttendanceData;
   employeePhotos: Record<string, string>;
@@ -94,6 +95,7 @@ interface EmployeeProfileViewProps {
 }
 
 export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
+  selectedYear,
   employees,
   yearData,
   employeePhotos,
@@ -135,7 +137,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
     if (!activeEmployee) return [];
     let cumulative = emptyCounts();
     return ARABIC_MONTHS.map((m) => {
-      const days = getDaysInMonth2027(m.month);
+      const days = getDaysInMonth(selectedYear, m.month);
       const raw = normalizeDayString(
         yearData[m.month]?.[activeEmployee.code],
         days
@@ -153,7 +155,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
         reachedAlert: monthLeaves >= MONTHLY_LEAVE_ALERT_LIMIT,
       };
     });
-  }, [activeEmployee, yearData]);
+  }, [activeEmployee, yearData, selectedYear]);
 
   const totalYearCounts: StatusCounts = useMemo(() => {
     if (monthlyBreakdown.length === 0) return emptyCounts();
@@ -208,6 +210,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
       'جمعة (ج)',
       'إجازة رسمية (ر)',
       'إجازة مجمعة (PG)',
+      'إصابة عمل (ص)',
       'تراكمي اعتيادي',
       'تراكمي عارضة',
     ];
@@ -219,6 +222,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
       `المتبقي عارضة,${activeEmployee.casualBalance - totalYearCounts.E}`,
       `إجمالي إجازة رسمية (ر),${totalYearCounts.R}`,
       `إجمالي إجازة مجمعة (PG),${totalYearCounts.P}`,
+      `إجمالي إصابة عمل (ص),${totalYearCounts.I}`,
       '',
       headers.join(','),
       ...monthlyBreakdown.map((row) =>
@@ -232,6 +236,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
           row.counts.F,
           row.counts.R,
           row.counts.P,
+          row.counts.I,
           row.cumulative.A,
           row.cumulative.E,
         ].join(',')
@@ -244,7 +249,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${activeEmployee.name.replace(/\s+/g, '_')}_2027_Balances.csv`;
+    link.download = `${activeEmployee.name.replace(/\s+/g, '_')}_${selectedYear}_Balances.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -509,7 +514,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
 
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    الملف الشخصي وأرصدة الموظف لعام 2027
+                    الملف الشخصي وأرصدة الموظف لعام {selectedYear}
                   </div>
                   {isReadOnly ? (
                     <h2
@@ -602,7 +607,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  قائمة الأرصدة التفصيلية للموظف ({activeEmployee.name}) — 2027
+                  قائمة الأرصدة التفصيلية للموظف ({activeEmployee.name}) — {selectedYear}
                 </h2>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   {isReadOnly
@@ -614,7 +619,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
               <dl className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 <div className="px-5 py-3.5 flex items-center justify-between gap-4 bg-sky-50/30 dark:bg-sky-950/25">
                   <dt className="font-semibold text-slate-800 dark:text-slate-200">
-                    الرصيد الكلي للإجازات الاعتيادية (2027)
+                    الرصيد الكلي للإجازات الاعتيادية ({selectedYear})
                   </dt>
                   <dd className="flex items-center gap-2">
                     {isReadOnly ? (
@@ -672,7 +677,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
 
                 <div className="px-5 py-3.5 flex items-center justify-between gap-4 bg-amber-50/30 dark:bg-amber-950/25">
                   <dt className="font-semibold text-slate-800 dark:text-slate-200">
-                    الرصيد الكلي للإجازات العارضة (2027)
+                    الرصيد الكلي للإجازات العارضة ({selectedYear})
                   </dt>
                   <dd className="flex items-center gap-2">
                     {isReadOnly ? (
@@ -781,14 +786,23 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                     {totalYearCounts.P} يوم
                   </dd>
                 </div>
+
+                <div className="px-5 py-3 flex items-center justify-between gap-4 bg-orange-50/30 dark:bg-orange-950/25">
+                  <dt className="text-orange-900 dark:text-orange-300 font-medium">
+                    إجمالي أيام إصابة العمل (ص)
+                  </dt>
+                  <dd className="font-mono-num font-bold text-orange-800 dark:text-orange-300">
+                    {totalYearCounts.I} يوم
+                  </dd>
+                </div>
               </dl>
             </div>
 
-            {/* Month-by-Month 2027 Breakdown for This Employee */}
+            {/* Month-by-Month Breakdown for This Employee */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  سجل شهور سنة 2027 للموظف ({activeEmployee.name})
+                  سجل شهور سنة {selectedYear} للموظف ({activeEmployee.name})
                 </h3>
               </div>
 
@@ -822,6 +836,9 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                       </th>
                       <th className="px-2.5 py-2.5 text-center font-semibold">
                         مجمعة (PG)
+                      </th>
+                      <th className="px-2.5 py-2.5 text-center font-semibold">
+                        إصابة (ص)
                       </th>
                       <th className="px-2.5 py-2.5 text-center font-semibold bg-slate-800">
                         تراكمي الإجازات
@@ -878,6 +895,9 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                         </td>
                         <td className="px-2.5 py-2.5 text-center font-mono-num text-violet-800 dark:text-violet-300 font-semibold">
                           {row.counts.P}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center font-mono-num text-orange-800 dark:text-orange-300 font-semibold">
+                          {row.counts.I}
                         </td>
                         <td className="px-2.5 py-2.5 text-center font-mono-num font-bold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800/70">
                           {row.cumulative.A + row.cumulative.E}
