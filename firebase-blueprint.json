@@ -105,7 +105,7 @@
         },
         "year": {
           "type": "number",
-          "description": "Calendar year (2024 - 2027)."
+          "description": "Calendar year (1000 - 9999)."
         },
         "days": {
           "type": "string",

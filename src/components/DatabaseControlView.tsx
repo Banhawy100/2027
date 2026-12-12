@@ -143,10 +143,14 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
 
   const handleExportBackup = () => {
     setFeedback(null);
+    const exportedYears = Object.keys(multiYearData)
+      .map(Number)
+      .filter((n) => Number.isInteger(n))
+      .sort((a, b) => a - b);
     const payload = {
-      app: 'Quality_Attendance_2024_2027',
+      app: 'Quality_Attendance_MultiYear',
       version: 2,
-      years: [...SUPPORTED_YEARS],
+      years: exportedYears.length > 0 ? exportedYears : [...SUPPORTED_YEARS],
       exportedAt: new Date().toISOString(),
       employees,
       multiYearData,
@@ -161,7 +165,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
     const link = document.createElement('a');
     const dateTag = new Date().toISOString().slice(0, 10);
     link.href = url;
-    link.download = `Quality_2024_2027_IndexedDB_Backup_${dateTag}.json`;
+    link.download = `Quality_IndexedDB_Backup_${dateTag}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -169,7 +173,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
 
     setFeedback({
       type: 'success',
-      text: 'تم تصدير النسخة الاحتياطية الكاملة للأعوام (2024–2027) شاملة الموظفين وسجل الحضور والصور.',
+      text: 'تم تصدير النسخة الاحتياطية الكاملة لجميع الأعوام المسجلة شاملة الموظفين وسجل الحضور والصور.',
     });
   };
 
@@ -457,7 +461,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
                 مخزن السجلات (records)
               </dt>
               <dd className="font-semibold text-slate-900 dark:text-slate-100 font-mono-num">
-                {employees.length} موظف · {SUPPORTED_YEARS.length} سنوات × 12 شهر ({formatBytes(stats?.recordsBytes ?? 0)})
+                {employees.length} موظف · {Object.keys(multiYearData).length || SUPPORTED_YEARS.length} سنوات × 12 شهر ({formatBytes(stats?.recordsBytes ?? 0)})
               </dd>
             </div>
             <div className="space-y-1">
@@ -487,7 +491,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
             النسخ الاحتياطي والتحكم في البيانات
           </h3>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            يمكنك تحميل نسخة احتياطية كاملة على جهازك تشمل جداول الأعوام (2024–2027) وأرصدة الموظفين والصور، أو استعادتها لاحقاً.
+            يمكنك تحميل نسخة احتياطية كاملة على جهازك تشمل جداول جميع الأعوام المسجلة وأرصدة الموظفين والصور، أو استعادتها لاحقاً.
           </p>
         </div>
 

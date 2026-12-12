@@ -42,7 +42,6 @@ import {
   EmployeeRecord,
   MultiYearAttendanceData,
   SUPPORTED_YEARS,
-  SupportedYear,
   YearAttendanceData,
   createInitialMultiYearData,
   createInitialYearData,
@@ -50,6 +49,7 @@ import {
   getDayInfo,
   getDaysInMonth,
   getEmployeeMonthDocId,
+  isValidYear,
   normalizeDayString,
   setCharAt,
 } from '../types/attendance';
@@ -171,9 +171,10 @@ function sanitizeMultiYearData(
   const base = createInitialMultiYearData(emps);
   if (parsed && typeof parsed === 'object') {
     const parsedObj = parsed as Record<string, unknown>;
-    for (const y of SUPPORTED_YEARS) {
-      if (parsedObj[y] && typeof parsedObj[y] === 'object') {
-        base[y] = sanitizeYearData(parsedObj[y], emps, y);
+    for (const [rawKey, rawYearVal] of Object.entries(parsedObj)) {
+      const y = Number(rawKey);
+      if (isValidYear(y) && rawYearVal && typeof rawYearVal === 'object') {
+        base[y] = sanitizeYearData(rawYearVal, emps, y);
       }
     }
   } else if (legacy2027 && typeof legacy2027 === 'object') {
@@ -495,7 +496,11 @@ export function useAttendanceStore() {
             if (snapshot.empty) return;
             setMultiYearData((prev) => {
               const next: MultiYearAttendanceData = { ...prev };
-              for (const y of SUPPORTED_YEARS) {
+              const knownYears = new Set<number>([
+                ...SUPPORTED_YEARS,
+                ...Object.keys(next).map(Number).filter(isValidYear),
+              ]);
+              for (const y of knownYears) {
                 const yearObj: YearAttendanceData = { ...(next[y] || {}) };
                 for (let m = 1; m <= 12; m++) {
                   yearObj[m] = { ...(yearObj[m] || {}) };
@@ -507,12 +512,12 @@ export function useAttendanceStore() {
                 const y = Number(data.year || DEFAULT_YEAR);
                 const m = Number(data.month);
                 const empId = String(data.employeeId || '');
-                if (
-                  SUPPORTED_YEARS.includes(y as SupportedYear) &&
-                  m >= 1 &&
-                  m <= 12 &&
-                  empId
-                ) {
+                if (isValidYear(y) && m >= 1 && m <= 12 && empId) {
+                  if (!next[y]) {
+                    next[y] = createInitialYearData(employeesRef.current, y);
+                  } else if (!next[y][m]) {
+                    next[y][m] = {};
+                  }
                   const days = getDaysInMonth(y, m);
                   next[y][m][empId] = normalizeDayString(
                     typeof data.days === 'string' ? data.days : undefined,
@@ -795,11 +800,18 @@ export function useAttendanceStore() {
         casualBalance: safeCasual,
       };
 
+      const knownYears = Array.from(
+        new Set<number>([
+          ...SUPPORTED_YEARS,
+          ...Object.keys(multiYearDataRef.current).map(Number).filter(isValidYear),
+        ])
+      );
+
       localEditedBeforeHydrationRef.current = true;
       setEmployees((prev) => [...prev, newEmp]);
       setMultiYearData((prev) => {
         const next: MultiYearAttendanceData = { ...prev };
-        for (const y of SUPPORTED_YEARS) {
+        for (const y of knownYears) {
           const yearObj: YearAttendanceData = { ...(next[y] || {}) };
           for (let m = 1; m <= 12; m++) {
             const days = getDaysInMonth(y, m);
@@ -833,7 +845,7 @@ export function useAttendanceStore() {
               }
             );
           });
-          for (const y of SUPPORTED_YEARS) {
+          for (const y of knownYears) {
             for (let m = 1; m <= 12; m++) {
               const days = getDaysInMonth(y, m);
               const recId = getEmployeeMonthDocId(code, m, y);
@@ -885,6 +897,13 @@ export function useAttendanceStore() {
   }, []);
 
   const removeEmployee = useCallback(async (empCode: string) => {
+    const knownYears = Array.from(
+      new Set<number>([
+        ...SUPPORTED_YEARS,
+        ...Object.keys(multiYearDataRef.current).map(Number).filter(isValidYear),
+      ])
+    );
+
     localEditedBeforeHydrationRef.current = true;
     setEmployees((prev) => prev.filter((emp) => emp.code !== empCode));
     setEmployeePhotos((prev) => {
@@ -895,7 +914,8 @@ export function useAttendanceStore() {
     });
     setMultiYearData((prev) => {
       const next: MultiYearAttendanceData = { ...prev };
-      for (const y of SUPPORTED_YEARS) {
+      for (const rawKey of Object.keys(next)) {
+        const y = Number(rawKey);
         if (!next[y]) continue;
         const yearObj: YearAttendanceData = { ...next[y] };
         for (let m = 1; m <= 12; m++) {
@@ -921,7 +941,7 @@ export function useAttendanceStore() {
             doc(db, 'workspaces', currentUser.uid, 'employees', empCode)
           );
         });
-        for (const y of SUPPORTED_YEARS) {
+        for (const y of knownYears) {
           for (let m = 1; m <= 12; m++) {
             const recId = getEmployeeMonthDocId(empCode, m, y);
             ops.push((batch) => {

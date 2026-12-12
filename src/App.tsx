@@ -22,6 +22,7 @@ import { BalancesView } from './components/BalancesView';
 import { DatabaseControlView } from './components/DatabaseControlView';
 import { EmployeeProfileView } from './components/EmployeeProfileView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { InfiniteYearSelect } from './components/InfiniteYearSelect';
 import { AccessMode, LockScreen } from './components/LockScreen';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { useAttendanceStore } from './hooks/useAttendanceStore';
@@ -30,11 +31,11 @@ import {
   AttendanceChar,
   DEFAULT_YEAR,
   MONTHLY_LEAVE_ALERT_LIMIT,
-  SUPPORTED_YEARS,
   SupportedYear,
   countStatuses,
   createInitialYearData,
   getDaysInMonth,
+  isValidYear,
   normalizeDayString,
 } from './types/attendance';
 
@@ -72,8 +73,8 @@ function DashboardApp() {
   const [selectedYear, setSelectedYear] = useState<SupportedYear>(() => {
     try {
       const raw = Number(localStorage.getItem(YEAR_STORAGE_KEY));
-      if (SUPPORTED_YEARS.includes(raw as SupportedYear)) {
-        return raw as SupportedYear;
+      if (isValidYear(raw)) {
+        return raw;
       }
     } catch {
       // ignore storage errors
@@ -443,34 +444,18 @@ function DashboardApp() {
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4 no-print">
           <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
             {activeTab !== 'database' && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                  السنة:
-                </span>
-                <div
-                  role="group"
-                  aria-label="اختيار السنة"
-                  className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5"
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="year-selector"
+                  className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap"
                 >
-                  {SUPPORTED_YEARS.map((yr) => {
-                    const active = selectedYear === yr;
-                    return (
-                      <button
-                        key={yr}
-                        type="button"
-                        onClick={() => setSelectedYear(yr)}
-                        aria-pressed={active}
-                        className={`px-2.5 py-1.5 rounded-md font-mono-num text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {yr}
-                      </button>
-                    );
-                  })}
-                </div>
+                  السنة:
+                </label>
+                <InfiniteYearSelect
+                  id="year-selector"
+                  value={selectedYear}
+                  onChange={setSelectedYear}
+                />
               </div>
             )}
 

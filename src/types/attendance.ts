@@ -12,10 +12,20 @@ export interface StatusMeta {
 }
 
 export const SUPPORTED_YEARS = [2024, 2025, 2026, 2027] as const;
-export type SupportedYear = (typeof SUPPORTED_YEARS)[number];
+export const MIN_SUPPORTED_YEAR = 1000;
+export const MAX_SUPPORTED_YEAR = 9999;
+export type SupportedYear = number;
 export const DEFAULT_YEAR: SupportedYear = 2027;
 export const TARGET_YEAR = 2027;
 export const MONTHLY_LEAVE_ALERT_LIMIT = 3;
+
+export function isValidYear(year: number): boolean {
+  return (
+    Number.isInteger(year) &&
+    year >= MIN_SUPPORTED_YEAR &&
+    year <= MAX_SUPPORTED_YEAR
+  );
+}
 
 export const STATUS_LIST: StatusMeta[] = [
   {
