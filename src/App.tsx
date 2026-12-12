@@ -180,6 +180,26 @@ function DashboardApp() {
     await applyDefaultBalancesToAll(annualBalance, casualBalance);
   };
 
+  const guardedSyncLocalDatabase = async () => {
+    if (isReadOnly) return;
+    await syncLocalDatabase();
+  };
+
+  const guardedRestoreLocalBackup = async (payload: {
+    employees: unknown;
+    multiYearData?: unknown;
+    yearData?: unknown;
+    employeePhotos?: unknown;
+  }) => {
+    if (isReadOnly) return false;
+    return restoreLocalBackup(payload);
+  };
+
+  const guardedResetLocalDatabase = async () => {
+    if (isReadOnly) return;
+    await resetLocalDatabase();
+  };
+
   const selectedMonthName =
     ARABIC_MONTHS.find((m) => m.month === selectedMonth)?.name || '';
   const daysInSelectedMonth = getDaysInMonth(selectedYear, selectedMonth);
@@ -736,9 +756,9 @@ function DashboardApp() {
             multiYearData={multiYearData}
             employeePhotos={employeePhotos}
             isReadOnly={isReadOnly}
-            onSyncLocalDatabase={syncLocalDatabase}
-            onRestoreBackup={restoreLocalBackup}
-            onResetLocalDatabase={resetLocalDatabase}
+            onSyncLocalDatabase={guardedSyncLocalDatabase}
+            onRestoreBackup={guardedRestoreLocalBackup}
+            onResetLocalDatabase={guardedResetLocalDatabase}
           />
         )}
       </main>

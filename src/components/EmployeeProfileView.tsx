@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
   Camera,
+  CheckCircle2,
   Download,
   ImageOff,
   Printer,
@@ -27,47 +28,88 @@ import {
 
 function compressImageToAvatar(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
+    const hasImageMime = file.type.startsWith('image/');
+    const hasImageExt = /\.(jpe?g|png|gif|webp|bmp|svg|avif|heic|heif)$/i.test(
+      file.name
+    );
+    if (file.type && !hasImageMime && !hasImageExt) {
       reject(new Error('يرجى اختيار ملف صورة صالح فقط.'));
       return;
     }
 
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
+    const reader = new FileReader();
 
-    img.onload = () => {
-      try {
-        const size = 256;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error('تعذر معالجة الصورة.'));
-          return;
-        }
+    reader.onerror = () => {
+      reject(new Error('تعذر قراءة ملف الصورة من الجهاز.'));
+    };
 
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        URL.revokeObjectURL(objectUrl);
-        resolve(dataUrl);
-      } catch {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error('تعذر حفظ الصورة.'));
+    reader.onload = () => {
+      const rawDataUrl =
+        typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) {
+        reject(new Error('ملف الصورة فارغ أو غير صالح.'));
+        return;
       }
+
+      const normalizedDataUrl = rawDataUrl.startsWith('data:image/')
+        ? rawDataUrl
+        : hasImageExt
+        ? rawDataUrl.replace(/^data:[^;]*;/, 'data:image/jpeg;')
+        : rawDataUrl;
+
+      const img = new Image();
+
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            if (
+              normalizedDataUrl.startsWith('data:image/') &&
+              normalizedDataUrl.length < 1_500_000
+            ) {
+              resolve(normalizedDataUrl);
+              return;
+            }
+            reject(new Error('تعذر معالجة الصورة.'));
+            return;
+          }
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          resolve(dataUrl);
+        } catch {
+          if (
+            normalizedDataUrl.startsWith('data:image/') &&
+            normalizedDataUrl.length < 1_500_000
+          ) {
+            resolve(normalizedDataUrl);
+            return;
+          }
+          reject(new Error('تعذر حفظ الصورة.'));
+        }
+      };
+
+      img.onerror = () => {
+        reject(
+          new Error('تعذر فتح الصورة. يرجى اختيار صورة بصيغة JPG أو PNG أو WebP.')
+        );
+      };
+
+      img.src = normalizedDataUrl;
     };
 
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('تعذر قراءة ملف الصورة.'));
-    };
-
-    img.src = objectUrl;
+    reader.readAsDataURL(file);
   });
 }
 
@@ -118,7 +160,11 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
     null
   );
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoSuccess, setPhotoSuccess] = useState<string | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const rawReactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const photoInputId = `employee-photo-input-${rawReactId || 'main'}`;
 
   const filteredEmployees = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -181,21 +227,51 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
     }
   };
 
-  const handlePhotoFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (isReadOnly || !file || !activeEmployee) return;
+  const processPhotoFile = async (file: File, targetCode: string) => {
+    if (isReadOnly) return;
     setPhotoError(null);
+    setPhotoSuccess(null);
+    setIsProcessingPhoto(true);
     try {
       const dataUrl = await compressImageToAvatar(file);
-      onSetEmployeePhoto(activeEmployee.code, dataUrl);
+      onSetEmployeePhoto(targetCode, dataUrl);
+      setPhotoSuccess('تم إرفاق وحفظ صورة الموظف بنجاح.');
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : 'تعذر إرفاق الصورة.'
       );
+    } finally {
+      setIsProcessingPhoto(false);
     }
+  };
+
+  const handlePhotoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    const targetCode = activeEmployee?.code;
+    if (isReadOnly || !file || !targetCode) {
+      inputEl.value = '';
+      return;
+    }
+
+    try {
+      await processPhotoFile(file, targetCode);
+    } finally {
+      inputEl.value = '';
+    }
+  };
+
+  const handlePhotoDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingPhoto(false);
+    if (isReadOnly) return;
+    const file = e.dataTransfer.files?.[0];
+    const targetCode = activeEmployee?.code;
+    if (!file || !targetCode) return;
+    await processPhotoFile(file, targetCode);
   };
 
   const handleExportEmployeeCsv = () => {
@@ -380,6 +456,7 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                     onSelectEmployee(emp.code);
                     setConfirmDeleteCode(null);
                     setPhotoError(null);
+                    setPhotoSuccess(null);
                   }}
                   className={`w-full px-4 py-3 text-right flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                     isSelected
@@ -453,55 +530,98 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
               <div className="flex items-center gap-4 min-w-0 flex-1">
                 {/* Employee Photo Slot */}
                 <div className="flex flex-col items-center gap-1.5 shrink-0">
-                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden flex items-center justify-center">
-                    {employeePhotos[activeEmployee.code] ? (
-                      <img
-                        src={employeePhotos[activeEmployee.code]}
-                        alt={`صورة ${activeEmployee.name}`}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-1 text-slate-400 dark:text-slate-500">
-                        <User className="w-7 h-7" />
-                        <span className="text-[10px] font-medium">
-                          بدون صورة
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {!isReadOnly && (
+                  {isReadOnly ? (
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden flex items-center justify-center">
+                      {employeePhotos[activeEmployee.code] ? (
+                        <img
+                          src={employeePhotos[activeEmployee.code]}
+                          alt={`صورة ${activeEmployee.name}`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-1 text-slate-400 dark:text-slate-500">
+                          <User className="w-7 h-7" />
+                          <span className="text-[10px] font-medium">
+                            بدون صورة
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
                     <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => void handlePhotoFileChange(e)}
-                        className="hidden"
-                      />
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDraggingPhoto(true);
+                        }}
+                        onDragLeave={() => setIsDraggingPhoto(false)}
+                        onDrop={(e) => void handlePhotoDrop(e)}
+                        title="اضغط أو اسحب صورة هنا لرفع صورة الموظف"
+                        className={`group relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl border-2 overflow-hidden flex items-center justify-center transition-colors ${
+                          isDraggingPhoto
+                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 border-dashed'
+                            : employeePhotos[activeEmployee.code]
+                            ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 dark:hover:border-blue-400'
+                            : 'border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 dark:hover:border-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/30'
+                        }`}
+                      >
+                        <input
+                          id={photoInputId}
+                          type="file"
+                          accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/*"
+                          onChange={(e) => void handlePhotoFileChange(e)}
+                          aria-label="رفع صورة الموظف"
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                        />
+
+                        {employeePhotos[activeEmployee.code] ? (
+                          <>
+                            <img
+                              src={employeePhotos[activeEmployee.code]}
+                              alt={`صورة ${activeEmployee.name}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[10px] font-semibold py-0.5 text-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              تغيير
+                            </div>
+                          </>
+                        ) : (
+                          <div className="pointer-events-none flex flex-col items-center gap-1 px-1 text-center text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                            <Camera className="w-6 h-6" />
+                            <span className="text-[10px] font-semibold leading-tight">
+                              {isProcessingPhoto ? 'جاري الرفع...' : 'رفع صورة'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-1 no-print">
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+                        <label
+                          htmlFor={photoInputId}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap cursor-pointer ${
+                            isProcessingPhoto ? 'opacity-60 pointer-events-none' : ''
+                          }`}
                         >
                           <Camera className="w-3 h-3 text-slate-600 dark:text-slate-300" />
                           <span>
-                            {employeePhotos[activeEmployee.code]
+                            {isProcessingPhoto
+                              ? 'جاري المعالجة...'
+                              : employeePhotos[activeEmployee.code]
                               ? 'تغيير الصورة'
                               : 'إرفاق صورة'}
                           </span>
-                        </button>
+                        </label>
 
                         {employeePhotos[activeEmployee.code] && (
                           <button
                             type="button"
                             aria-label="حذف صورة الموظف"
                             title="حذف الصورة"
-                            onClick={() =>
-                              onRemoveEmployeePhoto(activeEmployee.code)
-                            }
+                            onClick={() => {
+                              onRemoveEmployeePhoto(activeEmployee.code);
+                              setPhotoSuccess(null);
+                              setPhotoError(null);
+                            }}
                             className="p-1 rounded-md border border-rose-200 dark:border-rose-800/80 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
                           >
                             <ImageOff className="w-3.5 h-3.5" />
@@ -545,6 +665,12 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                   {photoError && (
                     <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
                       {photoError}
+                    </p>
+                  )}
+                  {photoSuccess && !photoError && (
+                    <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{photoSuccess}</span>
                     </p>
                   )}
                 </div>

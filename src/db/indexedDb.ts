@@ -431,6 +431,7 @@ export async function saveAllPhotosToIndexedDB(
       const store = tx.objectStore(STORE_PHOTOS);
       await idbRequestToPromise(store.clear());
       const now = Date.now();
+      const putPromises: Promise<unknown>[] = [];
       for (const [code, dataUrl] of Object.entries(photos)) {
         if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
           const item: StoredPhoto = {
@@ -439,8 +440,11 @@ export async function saveAllPhotosToIndexedDB(
             updatedAt: now,
             sizeBytes: estimateByteSize(dataUrl),
           };
-          await idbRequestToPromise(store.put(item));
+          putPromises.push(idbRequestToPromise(store.put(item)));
         }
+      }
+      if (putPromises.length > 0) {
+        await Promise.all(putPromises);
       }
     });
     return true;

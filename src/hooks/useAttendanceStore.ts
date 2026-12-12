@@ -880,20 +880,23 @@ export function useAttendanceStore() {
   const setEmployeePhoto = useCallback((empCode: string, dataUrl: string) => {
     if (!dataUrl.startsWith('data:image/')) return;
     localEditedBeforeHydrationRef.current = true;
-    setEmployeePhotos((prev) => ({
-      ...prev,
+    const nextPhotos = {
+      ...employeePhotosRef.current,
       [empCode]: dataUrl,
-    }));
+    };
+    employeePhotosRef.current = nextPhotos;
+    setEmployeePhotos(nextPhotos);
+    void ensureIndexedDbConfig().then(() => saveAllPhotosToIndexedDB(nextPhotos));
   }, []);
 
   const removeEmployeePhoto = useCallback((empCode: string) => {
     localEditedBeforeHydrationRef.current = true;
-    setEmployeePhotos((prev) => {
-      if (!(empCode in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[empCode];
-      return copy;
-    });
+    if (!(empCode in employeePhotosRef.current)) return;
+    const nextPhotos = { ...employeePhotosRef.current };
+    delete nextPhotos[empCode];
+    employeePhotosRef.current = nextPhotos;
+    setEmployeePhotos(nextPhotos);
+    void ensureIndexedDbConfig().then(() => saveAllPhotosToIndexedDB(nextPhotos));
   }, []);
 
   const removeEmployee = useCallback(async (empCode: string) => {
