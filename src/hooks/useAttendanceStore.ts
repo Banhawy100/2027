@@ -360,7 +360,7 @@ export function useAttendanceStore() {
             batch.set(wsRef, {
               ownerId: uid,
               year: DEFAULT_YEAR,
-              title: 'حضور وانصراف فريق الجودة (2024 - 2027)',
+              title: 'حضور وانصراف فريق الجودة',
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });

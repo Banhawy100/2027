@@ -86,12 +86,12 @@ export const LockScreen: React.FC<LockScreenProps> = ({
             </div>
 
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-slate-100 leading-tight text-balance">
-              حضور وانصراف فريق الجودة (2024 – 2027)
+              حضور وانصراف فريق الجودة
             </h1>
 
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
               منظومة متابعة الحضور اليومي والإجازات الاعتيادية والعارضة والأرصدة
-              السنوية لفريق الجودة للأعوام 2024 حتى 2027
+              السنوية لفريق الجودة
             </p>
           </div>
 
@@ -198,7 +198,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
         <span aria-hidden="true" className="mx-2">
           ·
         </span>
-        <span>سجل الحضور السنوي 2024 – 2027</span>
+        <span>سجل الحضور السنوي</span>
       </footer>
     </div>
   );

@@ -497,7 +497,7 @@ export const DatabaseControlView: React.FC<DatabaseControlViewProps> = ({
 
         {isReadOnly && (
           <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-            أنت في وضع العرض فقط (2027): يمكنك فحص القاعدة وتصدير النسخة الاحتياطية، بينما يتطلب الاستعادة أو التصفير الدخول بكلمة المرور الكاملة.
+            أنت في وضع العرض فقط: يمكنك فحص القاعدة وتصدير النسخة الاحتياطية، بينما يتطلب الاستعادة أو التصفير الدخول بكلمة المرور الكاملة.
           </div>
         )}
 
