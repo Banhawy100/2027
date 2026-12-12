@@ -1,0 +1,6 @@
+{
+  "name": "حضور وانصراف فريق الجودة 2027",
+  "description": "نظام متكامل لتسجيل ومتابعة الحضور والإجازات والأرصدة السنوية لفريق الجودة على مدار عام 2027",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isVerifiedUser()
+        && isValidId(workspaceId)
+        && request.auth.uid == workspaceId;
+    }
+
+    function parentWorkspaceExists(workspaceId) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'year', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'year', 'title', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.year is int
+        && data.year == 2027
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll(['ownerId', 'code', 'order', 'name', 'annualBalance', 'casualBalance', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'order', 'name', 'annualBalance', 'casualBalance', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.code is string
+        && data.code.size() >= 2
+        && data.code.size() <= 40
+        && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.order is int
+        && data.order >= 1
+        && data.order <= 200
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && (data.annualBalance is int || data.annualBalance is float)
+        && data.annualBalance >= 0
+        && data.annualBalance <= 365
+        && (data.casualBalance is int || data.casualBalance is float)
+        && data.casualBalance >= 0
+        && data.casualBalance <= 365
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDayString(val) {
+      return val is string
+        && val.size() >= 28
+        && val.size() <= 31
+        && val.matches('^[_HAEGMFRP]{28,31}$');
+    }
+
+    function isValidEmployeeMonth(data) {
+      return data.keys().hasAll(['ownerId', 'employeeId', 'month', 'year', 'days', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'employeeId', 'month', 'year', 'days', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.employeeId is string
+        && data.employeeId.size() >= 2
+        && data.employeeId.size() <= 40
+        && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.month is int
+        && data.month >= 1
+        && data.month <= 12
+        && data.year is int
+        && data.year == 2027
+        && isValidDayString(data.days)
+        && data.updatedAt is timestamp;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isWorkspaceOwner(workspaceId);
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isWorkspaceOwner(workspaceId)
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isWorkspaceOwner(workspaceId)
+        && isValidWorkspace(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().year == existing().year
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /employees/{employeeId} {
+        allow get: if isWorkspaceOwner(workspaceId)
+          && isValidId(employeeId)
+          && employeeId.size() >= 2
+          && employeeId.size() <= 40;
+
+        allow list: if isVerifiedUser()
+          && request.auth.uid == workspaceId
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isWorkspaceOwner(workspaceId)
+          && isValidId(employeeId)
+          && employeeId.size() >= 2
+          && employeeId.size() <= 40
+          && isValidEmployee(incoming())
+          && incoming().code == employeeId
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(workspaceId);
+
+        allow update: if isWorkspaceOwner(workspaceId)
+          && isValidId(employeeId)
+          && employeeId.size() >= 2
+          && employeeId.size() <= 40
+          && isValidEmployee(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().code == existing().code
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['annualBalance', 'casualBalance', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'annualBalance', 'casualBalance', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt'])
+          );
+
+        allow delete: if isWorkspaceOwner(workspaceId)
+          && isValidId(employeeId)
+          && employeeId.size() >= 2
+          && employeeId.size() <= 40;
+      }
+
+      match /employeeMonths/{recordId} {
+        allow get: if isWorkspaceOwner(workspaceId)
+          && isValidId(recordId)
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$');
+
+        allow list: if isVerifiedUser()
+          && request.auth.uid == workspaceId
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isWorkspaceOwner(workspaceId)
+          && isValidId(recordId)
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$')
+          && isValidEmployeeMonth(incoming())
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(workspaceId);
+
+        allow update: if isWorkspaceOwner(workspaceId)
+          && isValidId(recordId)
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$')
+          && isValidEmployeeMonth(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().employeeId == existing().employeeId
+          && incoming().month == existing().month
+          && incoming().year == existing().year
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['days', 'updatedAt']);
+
+        allow delete: if isWorkspaceOwner(workspaceId)
+          && isValidId(recordId)
+          && recordId.matches('^[a-zA-Z0-9_\\-]+_2027_(0[1-9]|1[0-2])$');
+      }
+    }
+  }
+}

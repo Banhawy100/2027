@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Root workspace for the 2027 Quality Team attendance and leave registry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this workspace.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Target calendar year (2027)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Workspace display title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was last updated."
+        }
+      },
+      "required": ["ownerId", "year", "title", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Quality team member profile with annual and casual leave balances for 2027.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "description": "Unique employee identifier.",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "number",
+          "description": "Display sequence number from 1 to 200."
+        },
+        "name": {
+          "type": "string",
+          "description": "Employee display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "annualBalance": {
+          "type": "number",
+          "description": "Total annual leave balance (اعتيادي) for 2027."
+        },
+        "casualBalance": {
+          "type": "number",
+          "description": "Total casual leave balance (عارضة) for 2027."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": ["ownerId", "code", "order", "name", "annualBalance", "casualBalance", "updatedAt"]
+    },
+    "EmployeeMonthLog": {
+      "title": "EmployeeMonthLog",
+      "description": "Daily attendance status string for a single employee in a single month of 2027.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Employee code owning this month record.",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "number",
+          "description": "Month index from 1 (January) to 12 (December)."
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2027)."
+        },
+        "days": {
+          "type": "string",
+          "description": "Encoded daily statuses for the month.",
+          "minLength": 28,
+          "maxLength": 31,
+          "pattern": "^[_HAEGMFRP]{28,31}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": ["ownerId", "employeeId", "month", "year", "days", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "User-owned root workspace document for 2027 attendance tracking."
+    },
+    "/workspaces/{workspaceId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Dynamic Quality Team employees and their annual/casual leave balances."
+    },
+    "/workspaces/{workspaceId}/employeeMonths/{recordId}": {
+      "schema": { "$ref": "#/entities/EmployeeMonthLog" },
+      "description": "Per-employee monthly attendance records for 2027."
+    }
+  }
+}
