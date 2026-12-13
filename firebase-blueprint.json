@@ -112,7 +112,7 @@
           "description": "Encoded daily statuses for the month.",
           "minLength": 28,
           "maxLength": 31,
-          "pattern": "^[_HAEGMFRPI]{28,31}$"
+          "pattern": "^[_HAEGMFRPIBN]{28,31}$"
         },
         "updatedAt": {
           "type": "string",

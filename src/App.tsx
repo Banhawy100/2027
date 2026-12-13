@@ -215,6 +215,8 @@ function DashboardApp() {
     let totalOfficial = 0;
     let totalCompanyPg = 0;
     let totalInjury = 0;
+    let totalBadal = 0;
+    let totalHalfDay = 0;
     let alertEmployees = 0;
 
     for (const emp of employees) {
@@ -231,6 +233,8 @@ function DashboardApp() {
       totalOfficial += c.R;
       totalCompanyPg += c.P;
       totalInjury += c.I;
+      totalBadal += c.B;
+      totalHalfDay += c.N;
       if (getAlertMetricCount(c, alertRule) >= MONTHLY_LEAVE_ALERT_LIMIT) {
         alertEmployees++;
       }
@@ -245,6 +249,8 @@ function DashboardApp() {
       totalOfficial,
       totalCompanyPg,
       totalInjury,
+      totalBadal,
+      totalHalfDay,
       alertEmployees,
     };
   }, [employees, yearData, selectedMonth, daysInSelectedMonth, alertRule]);
@@ -272,6 +278,8 @@ function DashboardApp() {
       'إجازة رسمية (ر)',
       'إجازة مجمعة (PG)',
       'إصابة عمل (ص)',
+      'بدل (ب)',
+      'نص يوم (ن)',
     ];
 
     const charToArabic = (ch: string) => {
@@ -294,6 +302,10 @@ function DashboardApp() {
           return 'PG';
         case 'I':
           return 'ص';
+        case 'B':
+          return 'ب';
+        case 'N':
+          return 'ن';
         default:
           return '';
       }
@@ -321,6 +333,8 @@ function DashboardApp() {
           c.R,
           c.P,
           c.I,
+          c.B,
+          c.N,
         ].join(',');
       }),
     ];
@@ -638,9 +652,9 @@ function DashboardApp() {
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4">
                 <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
-                  غياب · رسمية · مجمعة · إصابة
+                  غياب · رسمية · مجمعة · إصابة · بدل · نص
                 </div>
-                <div className="mt-1.5 font-mono-num text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-100">
+                <div className="mt-1.5 font-mono-num text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 flex flex-wrap items-center">
                   <span className="text-rose-700 dark:text-rose-400">{monthKpis.totalAbsence}</span>
                   <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
                   <span className="text-teal-700 dark:text-teal-400">{monthKpis.totalOfficial}</span>
@@ -651,6 +665,14 @@ function DashboardApp() {
                   <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
                   <span className="text-orange-700 dark:text-orange-400">
                     {monthKpis.totalInjury}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
+                  <span className="text-cyan-700 dark:text-cyan-400">
+                    {monthKpis.totalBadal}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600 mx-1 text-sm">·</span>
+                  <span className="text-fuchsia-700 dark:text-fuchsia-400">
+                    {monthKpis.totalHalfDay}
                   </span>
                 </div>
               </div>

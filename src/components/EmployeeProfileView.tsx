@@ -287,6 +287,8 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
       'إجازة رسمية (ر)',
       'إجازة مجمعة (PG)',
       'إصابة عمل (ص)',
+      'بدل (ب)',
+      'نص يوم (ن)',
       'تراكمي اعتيادي',
       'تراكمي عارضة',
     ];
@@ -299,6 +301,8 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
       `إجمالي إجازة رسمية (ر),${totalYearCounts.R}`,
       `إجمالي إجازة مجمعة (PG),${totalYearCounts.P}`,
       `إجمالي إصابة عمل (ص),${totalYearCounts.I}`,
+      `إجمالي بدل (ب),${totalYearCounts.B}`,
+      `إجمالي نص يوم (ن),${totalYearCounts.N}`,
       '',
       headers.join(','),
       ...monthlyBreakdown.map((row) =>
@@ -313,6 +317,8 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
           row.counts.R,
           row.counts.P,
           row.counts.I,
+          row.counts.B,
+          row.counts.N,
           row.cumulative.A,
           row.cumulative.E,
         ].join(',')
@@ -921,6 +927,24 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                     {totalYearCounts.I} يوم
                   </dd>
                 </div>
+
+                <div className="px-5 py-3 flex items-center justify-between gap-4 bg-cyan-50/30 dark:bg-cyan-950/25">
+                  <dt className="text-cyan-900 dark:text-cyan-300 font-medium">
+                    إجمالي أيام البدل (ب)
+                  </dt>
+                  <dd className="font-mono-num font-bold text-cyan-800 dark:text-cyan-300">
+                    {totalYearCounts.B} يوم
+                  </dd>
+                </div>
+
+                <div className="px-5 py-3 flex items-center justify-between gap-4 bg-fuchsia-50/30 dark:bg-fuchsia-950/25">
+                  <dt className="text-fuchsia-900 dark:text-fuchsia-300 font-medium">
+                    إجمالي أيام نص اليوم (ن)
+                  </dt>
+                  <dd className="font-mono-num font-bold text-fuchsia-800 dark:text-fuchsia-300">
+                    {totalYearCounts.N} يوم
+                  </dd>
+                </div>
               </dl>
             </div>
 
@@ -965,6 +989,12 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                       </th>
                       <th className="px-2.5 py-2.5 text-center font-semibold">
                         إصابة (ص)
+                      </th>
+                      <th className="px-2.5 py-2.5 text-center font-semibold">
+                        بدل (ب)
+                      </th>
+                      <th className="px-2.5 py-2.5 text-center font-semibold">
+                        نص يوم (ن)
                       </th>
                       <th className="px-2.5 py-2.5 text-center font-semibold bg-slate-800">
                         تراكمي الإجازات
@@ -1024,6 +1054,12 @@ export const EmployeeProfileView: React.FC<EmployeeProfileViewProps> = ({
                         </td>
                         <td className="px-2.5 py-2.5 text-center font-mono-num text-orange-800 dark:text-orange-300 font-semibold">
                           {row.counts.I}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center font-mono-num text-cyan-800 dark:text-cyan-300 font-semibold">
+                          {row.counts.B}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center font-mono-num text-fuchsia-800 dark:text-fuchsia-300 font-semibold">
+                          {row.counts.N}
                         </td>
                         <td className="px-2.5 py-2.5 text-center font-mono-num font-bold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800/70">
                           {row.cumulative.A + row.cumulative.E}

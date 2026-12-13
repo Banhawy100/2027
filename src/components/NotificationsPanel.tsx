@@ -166,6 +166,8 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                     اعتيادي: {counts.A} · عارضة: {counts.E} · غياب: {counts.G}
                     {counts.I > 0 ? ` · إصابة عمل: ${counts.I}` : ''}
+                    {counts.B > 0 ? ` · بدل: ${counts.B}` : ''}
+                    {counts.N > 0 ? ` · نص يوم: ${counts.N}` : ''}
                   </p>
                 </div>
 

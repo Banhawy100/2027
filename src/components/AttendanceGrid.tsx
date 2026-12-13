@@ -190,7 +190,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
 
     const rect = e.currentTarget.getBoundingClientRect();
     const popWidth = Math.min(272, window.innerWidth - 24);
-    const popHeight = 256;
+    const popHeight = 310;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
 

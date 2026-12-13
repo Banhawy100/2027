@@ -1,4 +1,4 @@
-export type AttendanceChar = '_' | 'H' | 'A' | 'E' | 'G' | 'M' | 'F' | 'R' | 'P' | 'I';
+export type AttendanceChar = '_' | 'H' | 'A' | 'E' | 'G' | 'M' | 'F' | 'R' | 'P' | 'I' | 'B' | 'N';
 
 export interface StatusMeta {
   code: AttendanceChar;
@@ -118,6 +118,26 @@ export const STATUS_LIST: StatusMeta[] = [
     cellBorder: 'border-orange-200 dark:border-orange-800/80',
     btnBg: 'bg-orange-600 text-white hover:bg-orange-700',
   },
+  {
+    code: 'B',
+    arabicChar: 'ب',
+    label: 'بدل',
+    shortLabel: 'بدل',
+    cellBg: 'bg-cyan-50 dark:bg-cyan-950/70',
+    cellText: 'text-cyan-800 dark:text-cyan-300',
+    cellBorder: 'border-cyan-200 dark:border-cyan-800/80',
+    btnBg: 'bg-cyan-600 text-white hover:bg-cyan-700',
+  },
+  {
+    code: 'N',
+    arabicChar: 'ن',
+    label: 'نص يوم',
+    shortLabel: 'نص يوم',
+    cellBg: 'bg-fuchsia-50 dark:bg-fuchsia-950/70',
+    cellText: 'text-fuchsia-800 dark:text-fuchsia-300',
+    cellBorder: 'border-fuchsia-200 dark:border-fuchsia-800/80',
+    btnBg: 'bg-fuchsia-600 text-white hover:bg-fuchsia-700',
+  },
 ];
 
 export const STATUS_BY_CODE: Record<AttendanceChar, StatusMeta | null> = {
@@ -131,6 +151,8 @@ export const STATUS_BY_CODE: Record<AttendanceChar, StatusMeta | null> = {
   R: STATUS_LIST[6],
   P: STATUS_LIST[7],
   I: STATUS_LIST[8],
+  B: STATUS_LIST[9],
+  N: STATUS_LIST[10],
 };
 
 export const ARABIC_MONTHS: { month: number; name: string }[] = [
@@ -198,6 +220,8 @@ export interface StatusCounts {
   R: number; // إجازة رسمية من الدولة (ر)
   P: number; // إجازة مجمعة من الشركة (PG)
   I: number; // إصابة عمل (ص)
+  B: number; // بدل (ب)
+  N: number; // نص يوم (ن)
 }
 
 export function getDaysInMonth(year: number, month: number): number {
@@ -273,7 +297,7 @@ export function createInitialMultiYearData(
 }
 
 export function normalizeDayString(raw: string | undefined, days: number): string {
-  const clean = (raw ?? '').replace(/[^_HAEGMFRPI]/g, '');
+  const clean = (raw ?? '').replace(/[^_HAEGMFRPIBN]/g, '');
   if (clean.length === days) return clean;
   if (clean.length > days) return clean.slice(0, days);
   return clean.padEnd(days, '_');
@@ -285,7 +309,7 @@ export function setCharAt(str: string, index: number, char: AttendanceChar): str
 }
 
 export function countStatuses(dayStr: string): StatusCounts {
-  const counts: StatusCounts = { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0 };
+  const counts: StatusCounts = { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0, B: 0, N: 0 };
   for (let i = 0; i < dayStr.length; i++) {
     const ch = dayStr[i] as AttendanceChar;
     if (ch !== '_' && ch in counts) {
@@ -306,9 +330,11 @@ export function sumCounts(a: StatusCounts, b: StatusCounts): StatusCounts {
     R: a.R + b.R,
     P: a.P + b.P,
     I: a.I + b.I,
+    B: a.B + b.B,
+    N: a.N + b.N,
   };
 }
 
 export function emptyCounts(): StatusCounts {
-  return { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0 };
+  return { H: 0, A: 0, E: 0, G: 0, M: 0, F: 0, R: 0, P: 0, I: 0, B: 0, N: 0 };
 }

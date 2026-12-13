@@ -87,7 +87,7 @@ service cloud.firestore {
       return val is string
         && val.size() >= 28
         && val.size() <= 31
-        && val.matches('^[_HAEGMFRPI]{28,31}$');
+        && val.matches('^[_HAEGMFRPIBN]{28,31}$');
     }
 
     function isValidEmployeeMonth(data) {
