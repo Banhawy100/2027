@@ -44,7 +44,15 @@ import {
 type ActiveTab = 'monthly' | 'balances' | 'profile' | 'annual' | 'database';
 type ThemeMode = 'light' | 'dark';
 const THEME_STORAGE_KEY = 'quality_2027_theme_v1';
-const YEAR_STORAGE_KEY = 'quality_2027_selected_year_v1';
+
+function getCurrentCalendarYear(): SupportedYear {
+  const year = new Date().getFullYear();
+  return isValidYear(year) ? year : DEFAULT_YEAR;
+}
+
+function getCurrentCalendarMonth(): number {
+  return new Date().getMonth() + 1;
+}
 
 function DashboardApp() {
   const {
@@ -72,18 +80,12 @@ function DashboardApp() {
 
   const [accessMode, setAccessMode] = useState<AccessMode | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('monthly');
-  const [selectedYear, setSelectedYear] = useState<SupportedYear>(() => {
-    try {
-      const raw = Number(localStorage.getItem(YEAR_STORAGE_KEY));
-      if (isValidYear(raw)) {
-        return raw;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_YEAR;
-  });
-  const [selectedMonth, setSelectedMonth] = useState<number>(1);
+  const [selectedYear, setSelectedYear] = useState<SupportedYear>(
+    getCurrentCalendarYear
+  );
+  const [selectedMonth, setSelectedMonth] = useState<number>(
+    getCurrentCalendarMonth
+  );
   const [selectedEmployeeCode, setSelectedEmployeeCode] = useState<string | null>(
     null
   );
@@ -104,14 +106,6 @@ function DashboardApp() {
       // ignore storage quota errors
     }
   }, [theme]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(YEAR_STORAGE_KEY, String(selectedYear));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [selectedYear]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -355,7 +349,12 @@ function DashboardApp() {
   if (accessMode === null) {
     return (
       <LockScreen
-        onUnlock={(mode) => setAccessMode(mode)}
+        onUnlock={(mode) => {
+          setSelectedYear(getCurrentCalendarYear());
+          setSelectedMonth(getCurrentCalendarMonth());
+          setActiveTab('monthly');
+          setAccessMode(mode);
+        }}
         user={user}
         authError={authError}
         onSignInGoogle={signInWithGoogle}
